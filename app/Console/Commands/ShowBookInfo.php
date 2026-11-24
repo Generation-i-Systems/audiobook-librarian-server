@@ -7,6 +7,7 @@ use App\Models\Book;
 use App\Models\Genre;
 use App\Models\Publisher;
 use App\Models\Series;
+use App\Services\BookAudioDurationRefresh;
 use App\Services\BookDeletionService;
 use App\Services\BookFilesystemService;
 use App\Services\TerminalImageService;
@@ -27,6 +28,8 @@ class ShowBookInfo extends Command
     private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
     protected $signature = 'books:info {directories?*}
+                {--update-length : Refresh length when audio files have changed}
+                {--dry-run : Preview a length refresh without saving}
                 {--compact : Use compact view instead of table}
                 {--show-paths : Show full paths being checked}
                 {--D|delete= : Delete book(s) by ID(s) or directory}
@@ -61,6 +64,17 @@ class ShowBookInfo extends Command
 
     public function handle(): int
     {
+        if ($this->option('dry-run')) {
+            $otherOptions = ['delete', 'merge', 'merge-directories', 'cover', 'title', 'author', 'series',
+                'genre', 'publisher', 'language', 'release-date', 'description', 'source'];
+            foreach ($otherOptions as $option) {
+                if ($this->option($option)) {
+                    $this->error('--dry-run can only be used with --update-length.');
+                    return Command::FAILURE;
+                }
+            }
+        }
+
         // Handle delete option first
         if ($deleteId = $this->option('delete')) {
             return $this->handleDelete($deleteId);
@@ -1037,7 +1051,8 @@ class ShowBookInfo extends Command
 
     protected function hasUpdateOptions(): bool
     {
-        return $this->option('cover')
+        return $this->option('update-length')
+        || $this->option('cover')
         || $this->option('title')
         || !empty($this->option('author'))
         || !empty($this->option('series'))
@@ -1070,6 +1085,21 @@ class ShowBookInfo extends Command
 
     protected function updateBookFields(Book $book, ?string $directory): void
     {
+        if ($this->option('update-length')) {
+            try {
+                $result = app(BookAudioDurationRefresh::class)->refresh(
+                    (string) $book->id,
+                    (string) $book->directory_path,
+                    (int) $book->duration,
+                    (int) $book->audio_file_count,
+                    (bool) $this->option('dry-run')
+                );
+                $this->line('Audio length: ' . $result);
+                $book->refresh();
+            } catch (\Throwable $e) {
+                $this->error('Audio length refresh failed: ' . $e->getMessage());
+            }
+        }
         $updated = false;
         $bookRoot = config('filesystems.disks.books.root') ?? config('app.book_root', storage_path('app/books'));
         // Resolve symlinks in book root for consistent path handling

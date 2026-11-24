@@ -62,6 +62,7 @@ class BookControllerUpdateDurationRecalcTest extends TestCase
     protected function tearDown(): void
     {
         Mockery::close();
+        @unlink($this->tempBookRoot . '/My Book/one.mp3');
         if (is_dir($this->tempBookRoot)) {
             @rmdir($this->tempBookRoot . '/My Book');
             @rmdir($this->tempBookRoot);
@@ -100,6 +101,7 @@ class BookControllerUpdateDurationRecalcTest extends TestCase
     #[Test]
     public function updateRecalculatesDurationWhenStoredDurationIsMissing(): void
     {
+        file_put_contents($this->tempBookRoot . '/My Book/one.mp3', 'audio');
         $bookId = 'book-2';
         $this->documentStoreServiceMock->shouldReceive('getBook')->with($bookId)->andReturn([
             'id' => $bookId,
@@ -109,9 +111,9 @@ class BookControllerUpdateDurationRecalcTest extends TestCase
         // Called twice: once for the field update, once for the recalculated duration.
         $this->documentStoreServiceMock->shouldReceive('updateBook')->twice();
 
-        $this->audioFileAnalyzerMock->shouldReceive('getDirectoryAudioDuration')
+        $this->audioFileAnalyzerMock->shouldReceive('getAudioDuration')
             ->once()
-            ->andReturn(['total_seconds' => 4200, 'formatted' => '1h 10m']);
+            ->andReturn(4200.0);
 
         $response = $this->put(route('admin.books.update', $bookId), $this->updatePayload());
 

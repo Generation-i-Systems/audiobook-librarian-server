@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AudioFileAnalyzer;
 use App\Services\AudibleService;
 use App\Services\AudiobookBayService;
+use App\Services\BookAudioDurationRefresh;
 use App\Services\BookDirectoryMoveService;
 use App\Services\BookDirectoryParser;
 use App\Services\BookHistoryService;
@@ -1052,22 +1053,17 @@ class BookController extends Controller
         ]);
         $documentStore->updateBook($id, $validated);
 
-        // Recalculate duration from audio files on disk. This re-parses every audio file with
-        // getID3 and is slow for books with many files, so only do it when the files could
-        // plausibly have changed (directory moved) or the stored duration is missing/zero —
-        // not on every routine metadata edit.
         $directoryPath = $validated['directoryPath'] ?? ($book['directoryPath'] ?? null);
-        $directoryChanged = $oldDirectoryPath && $newDirectoryPath && $oldDirectoryPath !== $newDirectoryPath;
-        $durationMissing = empty($book['duration']);
-        if ($directoryPath && ($directoryChanged || $durationMissing)) {
-            $bookRoot = rtrim((string) config('app.book_root', storage_path('app/books')), '/');
-            $absolutePath = $bookRoot . '/' . ltrim($directoryPath, '/');
-            if (is_dir($absolutePath)) {
-                $durationInfo = $this->audioFileAnalyzer->getDirectoryAudioDuration($absolutePath);
-                if ($durationInfo['total_seconds'] > 0) {
-                    $documentStore->updateBook($id, ['duration' => (int) $durationInfo['total_seconds']]);
-                    Log::info("Recalculated duration for book {$id}: {$durationInfo['formatted']}");
-                }
+        if ($directoryPath) {
+            try {
+                app(BookAudioDurationRefresh::class)->refresh(
+                    (string) $id,
+                    $directoryPath,
+                    (int) ($book['duration'] ?? 0),
+                    (int) ($book['audioFileCount'] ?? $book['audio_file_count'] ?? 0)
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Could not refresh book audio duration', ['book_id' => $id, 'error' => $e->getMessage()]);
             }
         }
 

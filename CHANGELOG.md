@@ -6,6 +6,8 @@
 
 ### Added
 
+- Book length: admin saves detect changed audio files and refresh duration and file count; `book --update-length` offers the same check, with `--dry-run` for a preview.
+
 - Welcome email: install steps for the apps on this server. Each platform gets its store button, or, when that store has no production release (its `ABLIBRARIAN_*_STORE_URL` is empty), the beta: the Google Play test track (`ABLIBRARIAN_ANDROID_BETA_URL`, with the "Become a tester" steps) and TestFlight (`ABLIBRARIAN_IOS_BETA_URL` public link, or steps to ask the admin for an invite). `ABLIBRARIAN_APP_BETA=always` offers the beta next to the store release too, `never` turns it off. `ABLIBRARIAN_DESKTOP_DOWNLOAD_URL` adds desktop downloads. The email also shows the server address to enter in the app by hand. Before, an empty store URL produced a broken button.
 
 - Book list: in the `/books` list view, each book entry includes a row spanning Title through Length columns (`colspan="6"`) that lists visible tags (system, group, and personal), linking each tag to filter the catalog. Cover and action buttons vertically span both rows (`rowspan="2"`).

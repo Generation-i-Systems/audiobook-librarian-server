@@ -53,6 +53,8 @@ without notice and are never present in the test environment.
 
 ## 3. Real Audio File Processing
 
+- **Book audio duration refresh** (`BookAudioDurationRefresh`, admin saves and `book --update-length`) — tests use mocked durations and temporary files. Real codec support, large-library scan latency, mount availability and file changes during a scan require real audiobook and deployment checks; fingerprints use paths, sizes and modification times, not file contents.
+
 No test fixture can substitute for a real binary audio file when the feature reads codec
 metadata or shell-invokes `ffprobe`.
 

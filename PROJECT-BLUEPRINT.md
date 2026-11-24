@@ -12,6 +12,8 @@ Unavailable catalog records are audited against available replacements by book I
 
 The book list keeps its list-view action buttons on one line, renders a row spanning the Title through Length columns (`colspan="6"`) listing visible tags for each book, and displays a Needs Review badge in each view for records flagged for review, including those marked by library repair scans.
 
+Admin book saves and `book --update-length` refresh length and audio file count when the audio file list, sizes, or modification times change. A missing fingerprint triggers an initial scan; unavailable or unreadable audio never replaces the stored length. `--dry-run` previews the refresh.
+
 ## Reading Progress & Statistics Requirements
 
 See `docs/requirements/reading-progress-and-stats.md`.

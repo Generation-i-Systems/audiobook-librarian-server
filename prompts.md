@@ -4,6 +4,10 @@ This file contains the text of prompts sent to the AI assistant.
 
 ---
 
+when a book is edited in the admin or as an option in the `book` script update the book length based on the length, count, and list of the audio files if they have changed (based on simple file info)
+
+---
+
 ## 2026-09-18
 
 commit that. on a related note when a user submits an edit where does that go? is there a server path to validate and apply it? if not make one and also have the server email the admin user(s) that there is an edit to approve
