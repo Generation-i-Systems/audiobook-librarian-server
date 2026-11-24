@@ -323,7 +323,13 @@ class PromptsUIService implements ImportUIInterface
     {
         $message = $this->clean($message);
         if ($this->plainMode) {
-            echo "{$message}\n";
+            if (str_starts_with($message, '📋 Copying ')) {
+                echo "\r" . $message;
+            } elseif (str_starts_with($message, '✓ Copied ')) {
+                echo "\r" . $message . "\n";
+            } else {
+                echo "{$message}\n";
+            }
             return;
         }
         info($message);
@@ -338,6 +344,21 @@ class PromptsUIService implements ImportUIInterface
             $percent = round(($current / $total) * 100);
             echo sprintf("\r[%d/%d] %d%%", $current, $total, $percent);
             if ($current >= $total) {
+                echo "\n";
+            }
+        }
+    }
+
+    public function updateFileProgress(?string $filename, int $copied, int $total): void
+    {
+        if ($this->plainMode && $total > 0 && $filename !== null) {
+            $pct = (int) round(($copied / $total) * 100);
+            $barWidth = 20;
+            $filled = (int) round($barWidth * ($copied / $total));
+            $filled = max(0, min($barWidth, $filled));
+            $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
+            echo sprintf("\r📋 Copying %s: [%s] %d%%", $filename, $bar, $pct);
+            if ($copied >= $total) {
                 echo "\n";
             }
         }

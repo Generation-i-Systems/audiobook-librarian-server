@@ -6,6 +6,8 @@
 
 ### Added
 
+- Book import visual lookup progress and background pipelined preloading: shows an incremental progress bar with historically-weighted stage percentages (10% file scan/tags, 55% AI metadata analysis, 80% external enrichment, 90% duplicates/series, 100% finalizing) during book info lookup instead of appearing frozen. While files for one book are being copied to the library, background data lookup is pipelined for the next book via `LookupBookMetadata` (`book:lookup`). Work completed in the background does not show redundant progress, allowing the next book's progress bar to start above 0% (e.g. 55% or 80%) or transition immediately to review when 100% complete. In addition, the top UI bar is preserved strictly for overall book progress while individual file copies and data gathering progress stream as in-place updating nicely colored lines in the activity log.
+
 - Book length: admin saves detect changed audio files and refresh duration and file count; `book --update-length` offers the same check, with `--dry-run` for a preview.
 
 - Welcome email: install steps for the apps on this server. Each platform gets its store button, or, when that store has no production release (its `ABLIBRARIAN_*_STORE_URL` is empty), the beta: the Google Play test track (`ABLIBRARIAN_ANDROID_BETA_URL`, with the "Become a tester" steps) and TestFlight (`ABLIBRARIAN_IOS_BETA_URL` public link, or steps to ask the admin for an invite). `ABLIBRARIAN_APP_BETA=always` offers the beta next to the store release too, `never` turns it off. `ABLIBRARIAN_DESKTOP_DOWNLOAD_URL` adds desktop downloads. The email also shows the server address to enter in the app by hand. Before, an empty store URL produced a broken button.
@@ -42,6 +44,8 @@
 - Import drafts: draft responses now include bounded source file and tag evidence for review. `POST /imports/drafts/{id}/recheck` lets an unapproved draft run the current server importer rules again from its saved observation without choosing the folder again.
 
 ### Fixed
+
+- Import: resolved stalling during cross-filesystem moves and un-interruptible Ctrl-C. `BookImportService` now copies cross-filesystem files using chunked user-space streams (`copyFile()`) with progress updates instead of PHP's native `File::copy()` / `copy()`. On Linux NFSv4.2 mounts, native `copy()` invokes `copy_file_range(2)` which can hang in kernel asynchronous Server-Side Copy (`handle_async_copy`). In addition, a visual progress bar (`[████...░░░░]`) now tracks file transfer progress in real time at the top progress section and in the activity log without buffer flooding, with carriage return updates in plain mode. In addition, `pcntl_signal` in `ImportBooksFromDownloads` sets `restart_syscalls = false` for SIGINT and SIGTERM so Ctrl-C promptly interrupts blocking syscalls instead of glibc auto-resuming them with `SA_RESTART`. `areOnSameFileSystem` now walks ancestor directories so non-existent target paths correctly identify device boundaries. Database backups run asynchronously in the background (`startDatabaseBackupInBackground()`) while scanning directories, analyzing audio, and reviewing metadata, and `ensureDatabaseBackupComplete()` guarantees the background backup finishes before the first database insert or update.
 
 - Profile page: no longer runs out of memory (500 error) for users with a long listening history. Activity progress used to load every listening event (42k for one user) just to keep the latest one or two per book; it now asks the database only for those. Output is unchanged.
 

@@ -33,6 +33,8 @@ See `docs/requirements/reading-progress-and-stats.md`.
 
 ## 2. Core Features
 
+- Book import metadata lookup progress & pipelined background preloading: the import process reports progressive visual progress during metadata lookups across five stages weighted by historical execution times (10% file scan/tags, 55% AI metadata analysis, 80% external enrichment, 90% duplicates/series, 100% finalizing). During file copying of one book, background data lookup is pipelined for the next book via `LookupBookMetadata` (`book:lookup`). Background work does not render redundant progress, enabling the next book's progress bar to resume at a point above 0% (e.g. 55% or 80%) or immediately transition to the review UI when completely preloaded.
+
 - Import metadata editing highlights the next menu option after an edit; Left and Right jump to the first and last options.
 
 - Book editing accepts series numbers as text, preserving non-numeric series labels.
@@ -136,7 +138,7 @@ and `book_genre` pivot tables (see [API Documentation](docs/API.md) and
 - `Admin\BookFilesystemController`: admin filesystem AJAX endpoints (rename/move directory path helpers, directory browser helpers)
 - `BookFilesystemService`: filesystem operations for book directories (rename/list/browse) with document store updates
 - `LibraryRepairService`: nightly scanner that detects missing/orphan/duplicate/nested/numbered-suffix directories, auto-fixes safe cases, and records issues with minimal metadata
-- `BookImportService`: preserves detected series numbering from enrichment and directory names, including validated trailing-number names such as `Magic Eater 5`
+- `BookImportService`: preserves detected series numbering from enrichment and directory names, including validated trailing-number names such as `Magic Eater 5`. Implements chunked stream-based file copying (`copyFile`) using 2MB chunked `fread`/`fwrite` with dynamic progress reporting callbacks and visual progress bars (`[████...░░░░]`) in `BookImportService` and `ImportUIService`, rendering overall book progress at the top progress section and in-place updating nicely colored lines in the activity log for individual file copy and data gathering progress without flooding the buffer. Accompanied by non-restartable signal handling (`pcntl_signal` with `restart_syscalls=false`) in `ImportBooksFromDownloads` so Ctrl-C cleanly interrupts long operations, and asynchronous background database backup (`startDatabaseBackupInBackground`) which runs concurrently with file scanning and AI review, with `ensureDatabaseBackupComplete` ensuring the backup finishes before the first database insert or update.
 - `LibraryRepairScanCommand` (`library:repair-scan`): CLI entry point for manual or scheduled scans (JSON mode, selective issue filters, optional auto-fixes)
 - `AppRefreshCommand` (`app:refresh`): Clear caches, run migrations, restart queue workers, reset OPcache, reload PHP-FPM, and build frontend assets when changes are detected.
 - `ClientAppInstallOptions` (`app/Support`): builds the welcome email's per-platform install steps from config — store link, or the Google Play test track / TestFlight beta when a platform has no store release (`ABLIBRARIAN_APP_BETA` auto/always/never), plus optional desktop downloads. `WelcomeMail` also carries the server address for connecting by hand.

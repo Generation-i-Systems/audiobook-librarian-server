@@ -30,6 +30,9 @@ class BookImportService
     protected array $multiBookSharedOverrides = [];
     protected array $parentDirectoryManualOverrides = [];
 
+    /** @var (callable(): void)|null */
+    protected $ensureDatabaseBackupCallback = null;
+
     /**
      * Cache of embedded-cover temp file paths keyed by cover data hash, so repeated
      * getEmbeddedCoverTempPath() calls for the same unchanged cover (e.g. once per
@@ -67,6 +70,199 @@ class BookImportService
     public function setConfig(array $config): void
     {
         $this->config = $config;
+    }
+
+    /**
+     * Set a callback to ensure database backup is complete before first data modification
+     *
+     * @param (callable(): void)|null $callback
+     */
+    public function setEnsureDatabaseBackupCallback(?callable $callback): void
+    {
+        $this->ensureDatabaseBackupCallback = $callback;
+    }
+
+    /**
+     * Ensure database backup is complete before modifying database records
+     */
+    public function ensureDatabaseBackupComplete(): void
+    {
+        if ($this->ensureDatabaseBackupCallback !== null) {
+            $callback = $this->ensureDatabaseBackupCallback;
+            $this->ensureDatabaseBackupCallback = null;
+            $callback();
+        }
+    }
+
+    public const LOOKUP_STAGE_TAGS = 'tags';
+    public const LOOKUP_STAGE_AI = 'ai';
+    public const LOOKUP_STAGE_ENRICHMENT = 'enrichment';
+    public const LOOKUP_STAGE_SERIES_DUPLICATES = 'series_duplicates';
+    public const LOOKUP_STAGE_FINALIZING = 'finalizing';
+
+    public const LOOKUP_STAGE_PERCENTAGES = [
+        self::LOOKUP_STAGE_TAGS => 10,
+        self::LOOKUP_STAGE_AI => 55,
+        self::LOOKUP_STAGE_ENRICHMENT => 80,
+        self::LOOKUP_STAGE_SERIES_DUPLICATES => 90,
+        self::LOOKUP_STAGE_FINALIZING => 100,
+    ];
+
+    /** @var (callable(array): void)|null */
+    protected $onCopyStartCallback = null;
+
+    /** @var array<string, array> */
+    protected array $preloadedLookups = [];
+
+    public function setOnCopyStartCallback(?callable $callback): void
+    {
+        $this->onCopyStartCallback = $callback;
+    }
+
+    public function triggerCopyStart(array $audiobook): void
+    {
+        if ($this->onCopyStartCallback !== null) {
+            ($this->onCopyStartCallback)($audiobook);
+        }
+    }
+
+    public function setPreloadedLookup(string $path, array $lookupData): void
+    {
+        $this->preloadedLookups[$path] = $lookupData;
+    }
+
+    public function getPreloadedLookup(string $path): ?array
+    {
+        return $this->preloadedLookups[$path] ?? null;
+    }
+
+    /**
+     * Perform metadata lookups for an audiobook across stages with progressive percentage updates.
+     *
+     * @param array $audiobook
+     * @param AIBookProcessor|null $aiProcessor
+     * @param (callable(string, int, string): void)|null $progressCallback
+     * @param array $options
+     * @return array
+     */
+    public function lookupBookMetadata(
+        array $audiobook,
+        ?AIBookProcessor $aiProcessor = null,
+        ?callable $progressCallback = null,
+        array $options = []
+    ): array {
+        $path = $audiobook['path'] ?? '';
+        $preloaded = $this->getPreloadedLookup($path);
+
+        if ($preloaded !== null && ($preloaded['percent'] ?? 0) >= 100) {
+            if ($progressCallback !== null) {
+                $progressCallback(self::LOOKUP_STAGE_FINALIZING, 100, 'Metadata lookup complete');
+            }
+            return $preloaded['result'] ?? $preloaded;
+        }
+
+        $startPercent = $preloaded['percent'] ?? 0;
+        $aiMetadata = $preloaded['ai_metadata'] ?? null;
+
+        // Stage 1: Tags & audio scan (10%)
+        if ($startPercent < self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_TAGS]) {
+            if ($progressCallback !== null) {
+                $progressCallback(self::LOOKUP_STAGE_TAGS, 10, 'Scanning audio files and reading tags...');
+            }
+
+            $openAudibleMetadata = $this->lookupOpenAudibleMetadata($audiobook);
+            $tagMetadata = $aiProcessor !== null ? $this->extractTagMetadataFromAudiobook($audiobook, $aiProcessor) : [];
+        } else {
+            $openAudibleMetadata = $preloaded['open_audible'] ?? null;
+            $tagMetadata = $preloaded['tags'] ?? [];
+        }
+
+        // Stage 2: AI metadata analysis (55%)
+        if ($startPercent < self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_AI]) {
+            if ($progressCallback !== null) {
+                $progressCallback(self::LOOKUP_STAGE_AI, 55, 'Analyzing metadata with AI...');
+            }
+
+            if (!empty($options['mock_ai']) || $aiProcessor === null) {
+                $aiMetadata = $this->extractBasicMetadata($audiobook);
+                $aiMetadata['confidence'] = 75;
+            } else {
+                $aiMetadata = $this->processWithAI($audiobook, $aiProcessor);
+            }
+
+            $aiMetadata = $this->applyParentDirectoryManualOverrides($audiobook, $aiMetadata, fn ($msg) => null);
+
+            if ($openAudibleMetadata !== null) {
+                $aiMetadata = $this->mergeWithOpenAudibleMetadata($aiMetadata, $openAudibleMetadata);
+            }
+
+            try {
+                $pendingDownload = $this->pendingDownloadService->findMatch($path, $aiMetadata);
+                if ($pendingDownload) {
+                    $aiMetadata = $this->pendingDownloadService->mergeIntoMetadata($pendingDownload, $aiMetadata);
+                    $aiMetadata['pending_download_id'] = $pendingDownload->id;
+                }
+            } catch (\Throwable) {
+                // Pending downloads table might not be available or query error
+            }
+        } elseif ($aiMetadata === null) {
+            $aiMetadata = $this->extractBasicMetadata($audiobook);
+        }
+
+        // Stage 3: External data enrichment (80%)
+        $skipEnrichment = !empty($options['skip_enrichment']) || !empty($openAudibleMetadata);
+        if (!$skipEnrichment && $startPercent < self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_ENRICHMENT]) {
+            if ($progressCallback !== null) {
+                $progressCallback(self::LOOKUP_STAGE_ENRICHMENT, 80, 'Enriching with external metadata...');
+            }
+
+            if (isset($options['enrichment_callback']) && is_callable($options['enrichment_callback'])) {
+                $enrichedData = ($options['enrichment_callback'])($aiMetadata);
+                if (!empty($enrichedData)) {
+                    $aiMetadata = array_merge($aiMetadata, $enrichedData);
+                }
+            }
+        }
+
+        // Stage 4: Duplicate & series checks (90%)
+        if ($startPercent < self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_SERIES_DUPLICATES]) {
+            if ($progressCallback !== null) {
+                $progressCallback(self::LOOKUP_STAGE_SERIES_DUPLICATES, 90, 'Checking series and duplicates...');
+            }
+
+            $this->extractSeriesNumberFromTitle($aiMetadata);
+            if (!empty($aiMetadata['title']) && !empty($aiMetadata['series'])) {
+                $aiMetadata['title'] = $this->removeSeriesFromTitle($aiMetadata['title'], $aiMetadata['series']);
+            }
+
+            try {
+                $seriesGenre = $this->lookupGenreFromExistingSeries($aiMetadata);
+                if ($seriesGenre) {
+                    $aiMetadata['genre'] = $seriesGenre;
+                }
+            } catch (\Throwable) {
+                // Table might not be migrated in unit tests
+            }
+
+            $this->adjustConfidence($aiMetadata, fn ($msg) => null);
+        }
+
+        // Stage 5: Finalizing (100%)
+        if ($progressCallback !== null) {
+            $progressCallback(self::LOOKUP_STAGE_FINALIZING, 100, 'Metadata lookup complete');
+        }
+
+        $result = $aiMetadata;
+        $result['percent'] = 100;
+        $result['stage'] = self::LOOKUP_STAGE_FINALIZING;
+
+        $this->setPreloadedLookup($path, [
+            'percent' => 100,
+            'stage' => self::LOOKUP_STAGE_FINALIZING,
+            'result' => $result,
+        ]);
+
+        return $result;
     }
 
     public function getAllBooks(bool $processAll = false): array
@@ -267,16 +463,34 @@ class BookImportService
         return $merged;
     }
 
-    protected function areOnSameFileSystem(string $sourcePath, string $targetPath): bool
+    /**
+     * Walk up a directory path to find the closest ancestor directory that exists on disk.
+     */
+    protected function findExistingAncestor(string $path): ?string
     {
-        $sourceRealPath = realpath($sourcePath) ?: $sourcePath;
-        $targetRealPath = realpath($targetPath) ?: $targetPath;
+        $current = realpath($path) ?: $path;
+        while (!empty($current) && !file_exists($current)) {
+            $parent = dirname($current);
+            if ($parent === $current || empty($parent)) {
+                return null;
+            }
+            $current = $parent;
+        }
 
-        $sourceStatPath = File::isDirectory($sourceRealPath) ? $sourceRealPath : dirname($sourceRealPath);
-        $targetStatPath = File::isDirectory($targetRealPath) ? $targetRealPath : dirname($targetRealPath);
+        return !empty($current) && file_exists($current) ? (realpath($current) ?: $current) : null;
+    }
 
-        $sourceStat = @stat($sourceStatPath);
-        $targetStat = @stat($targetStatPath);
+    public function areOnSameFileSystem(string $sourcePath, string $targetPath): bool
+    {
+        $existingSource = $this->findExistingAncestor($sourcePath);
+        $existingTarget = $this->findExistingAncestor($targetPath);
+
+        if ($existingSource === null || $existingTarget === null) {
+            return false;
+        }
+
+        $sourceStat = @stat($existingSource);
+        $targetStat = @stat($existingTarget);
 
         if (!is_array($sourceStat) || !is_array($targetStat)) {
             return false;
@@ -285,6 +499,135 @@ class BookImportService
         return ($sourceStat['dev'] ?? null) !== null
             && ($targetStat['dev'] ?? null) !== null
             && $sourceStat['dev'] === $targetStat['dev'];
+    }
+
+    /**
+     * Copy a file safely using chunked streams to prevent kernel deadlocks (e.g. NFS copy_file_range),
+     * allow signal interruption (Ctrl-C), and provide progress tracking.
+     *
+     * @param string $source
+     * @param string $target
+     * @param (callable(int, int): void)|null $progressCallback fn(int $copiedBytes, int $totalBytes): void
+     * @return bool
+     * @throws \Exception
+     */
+    public function copyFile(string $source, string $target, ?callable $progressCallback = null): bool
+    {
+        if (!file_exists($source)) {
+            throw new \Exception("Source file does not exist: {$source}");
+        }
+
+        $realSource = realpath($source) ?: $source;
+        $realTarget = realpath($target) ?: $target;
+        if ($realSource === $realTarget && file_exists($target)) {
+            return true;
+        }
+
+        $targetDir = dirname($target);
+        if (!File::isDirectory($targetDir)) {
+            File::makeDirectory($targetDir, 0775, true);
+        }
+
+        $sourceHandle = @fopen($source, 'rb');
+        if ($sourceHandle === false) {
+            throw new \Exception("Unable to open source file for reading: {$source}");
+        }
+
+        $targetHandle = @fopen($target, 'wb');
+        if ($targetHandle === false) {
+            fclose($sourceHandle);
+            throw new \Exception("Unable to open target file for writing: {$target}");
+        }
+
+        $totalSize = (int) (@filesize($source) ?: 0);
+        $copiedBytes = 0;
+        $chunkSize = 2 * 1024 * 1024; // 2MB chunk buffer
+        $lastReported = 0;
+
+        try {
+            while (!feof($sourceHandle)) {
+                $buffer = fread($sourceHandle, $chunkSize);
+                if ($buffer === false) {
+                    throw new \Exception("Failed to read from source file: {$source}");
+                }
+                if ($buffer === '') {
+                    break;
+                }
+
+                $bytesWritten = fwrite($targetHandle, $buffer);
+                if ($bytesWritten === false || $bytesWritten !== strlen($buffer)) {
+                    throw new \Exception("Failed to write to target file: {$target}");
+                }
+
+                $copiedBytes += $bytesWritten;
+
+                if ($progressCallback !== null && $totalSize > 0) {
+                    // Report progress periodically (scaled to file size) or upon completion
+                    $reportInterval = max(2 * 1024 * 1024, min(10 * 1024 * 1024, (int) ($totalSize / 50)));
+                    if ($copiedBytes - $lastReported >= $reportInterval || $copiedBytes >= $totalSize) {
+                        $lastReported = $copiedBytes;
+                        $progressCallback($copiedBytes, $totalSize);
+                    }
+                }
+            }
+
+            fflush($targetHandle);
+        } catch (\Throwable $e) {
+            fclose($sourceHandle);
+            fclose($targetHandle);
+            if (file_exists($target)) {
+                @unlink($target);
+            }
+            throw $e;
+        }
+
+        fclose($sourceHandle);
+        fclose($targetHandle);
+
+        return true;
+    }
+
+    /**
+     * Create a progress reporting callback for copyFile
+     *
+     * @param string $filename
+     * @param callable|null $warnCallback
+     * @return (callable(int, int): void)|null
+     */
+    protected function createCopyProgressCallback(string $filename, ?callable $warnCallback): ?callable
+    {
+        if ($warnCallback === null) {
+            return null;
+        }
+
+        return function (int $copied, int $total) use ($filename, $warnCallback): void {
+            if ($total >= 1024 * 1024) { // Only log percentage for files >= 1MB
+                $pct = (int) round(($copied / $total) * 100);
+                $barWidth = 20;
+                $filled = (int) round($barWidth * ($copied / $total));
+                $filled = max(0, min($barWidth, $filled));
+                $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
+
+                if ($copied >= $total) {
+                    $warnCallback(sprintf(
+                        "\e[1;32m✓ Copied \e[1;37m%s\e[1;32m: [\e[32m%s\e[1;32m] 100%% (%s / %s)\e[0m",
+                        $filename,
+                        str_repeat('█', $barWidth),
+                        $this->formatBytes($total),
+                        $this->formatBytes($total)
+                    ));
+                } else {
+                    $warnCallback(sprintf(
+                        "\e[1;36m📋 Copying \e[1;37m%s\e[1;36m: [\e[32m%s\e[1;36m] \e[1;33m%d%%\e[0m \e[90m(%s / %s)\e[0m",
+                        $filename,
+                        $bar,
+                        $pct,
+                        $this->formatBytes($copied),
+                        $this->formatBytes($total)
+                    ));
+                }
+            }
+        };
     }
 
     protected function normalizeSourcePathForImport(string $sourcePath): string
@@ -650,6 +993,8 @@ class BookImportService
      */
     public function persistConfirmedBook(ConfirmedBookMetadata $confirmed, array $audiobook, array $options = []): ?Book
     {
+        $this->ensureDatabaseBackupComplete();
+
         $metadata = $confirmed->toArray();
 
         // "Import anyway with new name" means the user explicitly rejected reusing
@@ -1059,6 +1404,8 @@ class BookImportService
 
     public function persistConfirmedBookUpdate(Book $book, ConfirmedBookMetadata $confirmed, array $audiobook, array $options = []): Book
     {
+        $this->ensureDatabaseBackupComplete();
+
         $metadata = $confirmed->toArray();
 
         try {
@@ -1769,13 +2116,21 @@ class BookImportService
                 $this->assertSufficientDiskSpace($targetDir, $filesForSpaceCheck, $book->id);
             }
 
+            $isCopying = $operation === 'copy' || !$this->areOnSameFileSystem($sourcePath, $targetDir);
+            $actionName = $isCopying ? 'Copying files' : 'Moving files';
+            $warnCallback("📦 {$actionName} to library: {$targetDir}");
+
+            if ($isCopying) {
+                $this->triggerCopyStart($audiobook);
+            }
+
             if ($isMultiBookPart) {
                 // Multi-book part: only move the specific files for this book
                 $filesToMove = $audiobook['multi_book_files_only'];
                 if ($operation === 'move') {
-                    $this->moveSpecificFiles($filesToMove, $targetDir, $handleFileConflictCallback);
+                    $this->moveSpecificFiles($filesToMove, $targetDir, $handleFileConflictCallback, $warnCallback);
                 } else {
-                    $this->copySpecificFiles($filesToMove, $targetDir, $handleFileConflictCallback);
+                    $this->copySpecificFiles($filesToMove, $targetDir, $handleFileConflictCallback, $warnCallback);
                 }
             } else {
                 // Regular book: move entire directory contents
@@ -1783,9 +2138,9 @@ class BookImportService
                 $this->flattenCdDirectories($sourcePath);
 
                 if ($operation === 'move') {
-                    $this->moveDirectoryContents($sourcePath, $targetDir, $handleFileConflictCallback);
+                    $this->moveDirectoryContents($sourcePath, $targetDir, $handleFileConflictCallback, $warnCallback);
                 } else {
-                    $this->copyDirectoryContents($sourcePath, $targetDir, $handleFileConflictCallback);
+                    $this->copyDirectoryContents($sourcePath, $targetDir, $handleFileConflictCallback, $warnCallback);
                 }
             }
 
@@ -1862,7 +2217,7 @@ class BookImportService
 
         return rtrim($basePath, '/') . '/' . ltrim($relativePath, '/');
     }
-    protected function copyDirectoryContents(string $source, string $target, ?callable $handleFileConflictCallback = null): void
+    protected function copyDirectoryContents(string $source, string $target, ?callable $handleFileConflictCallback = null, ?callable $warnCallback = null): void
     {
         // Handle single file source
         if (File::isFile($source)) {
@@ -1883,14 +2238,13 @@ class BookImportService
                 $targetFile = $resolved;
             }
 
-            if (!File::copy($source, $targetFile)) {
-                throw new \Exception("Failed to copy file: {$source} to {$targetFile}");
-            }
+            $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+            $this->copyFile($source, $targetFile, $progressCallback);
 
             $this->setFileOwnership($targetFile);
 
-            $this->copyMatchingPdfFile($source, $target);
-            $this->copyMatchingEbookFile($source, $target);
+            $this->copyMatchingPdfFile($source, $target, $warnCallback);
+            $this->copyMatchingEbookFile($source, $target, $warnCallback);
             return;
         }
 
@@ -1927,7 +2281,8 @@ class BookImportService
                 $targetFile = $resolved;
             }
 
-            File::copy($file->getPathname(), $targetFile);
+            $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+            $this->copyFile($file->getPathname(), $targetFile, $progressCallback);
 
             // Set file permissions after copying
             $this->setFileOwnership($targetFile);
@@ -1937,7 +2292,7 @@ class BookImportService
     /**
      * Move directory contents
      */
-    protected function moveDirectoryContents(string $source, string $target, ?callable $handleFileConflictCallback = null): void
+    protected function moveDirectoryContents(string $source, string $target, ?callable $handleFileConflictCallback = null, ?callable $warnCallback = null): void
     {
         $sameFileSystem = $this->areOnSameFileSystem($source, $target);
 
@@ -1964,16 +2319,15 @@ class BookImportService
                     throw new \Exception("Failed to move file: {$source} to {$targetFile}");
                 }
             } else {
-                if (!File::copy($source, $targetFile)) {
-                    throw new \Exception("Failed to copy file: {$source} to {$targetFile}");
-                }
+                $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+                $this->copyFile($source, $targetFile, $progressCallback);
                 File::delete($source);
             }
 
             $this->setFileOwnership($targetFile);
 
-            $this->moveMatchingPdfFile($source, $target);
-            $this->moveMatchingEbookFile($source, $target);
+            $this->moveMatchingPdfFile($source, $target, $warnCallback);
+            $this->moveMatchingEbookFile($source, $target, $warnCallback);
             return;
         }
 
@@ -2020,9 +2374,8 @@ class BookImportService
                 // 2. Target (library) is the permanent location - source is staging
                 // 3. Entire source directory is moved to trash after import completes
                 // 4. If import fails mid-process, remaining source files can still be recovered
-                if (!File::copy($file->getPathname(), $targetFile)) {
-                    throw new \Exception("Failed to copy file: {$file->getPathname()} to {$targetFile}");
-                }
+                $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+                $this->copyFile($file->getPathname(), $targetFile, $progressCallback);
 
                 File::delete($file->getPathname());
             }
@@ -2038,7 +2391,7 @@ class BookImportService
     /**
      * Move specific files to target directory (for multi-book parts)
      */
-    protected function moveSpecificFiles(array $files, string $targetDir, ?callable $handleFileConflictCallback = null): void
+    protected function moveSpecificFiles(array $files, string $targetDir, ?callable $handleFileConflictCallback = null, ?callable $warnCallback = null): void
     {
         if (!File::isDirectory($targetDir)) {
             File::makeDirectory($targetDir, 0775, true);
@@ -2073,9 +2426,8 @@ class BookImportService
                     throw new \Exception("Failed to move file: {$filePath} to {$targetFile}");
                 }
             } else {
-                if (!File::copy($filePath, $targetFile)) {
-                    throw new \Exception("Failed to copy file: {$filePath} to {$targetFile}");
-                }
+                $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+                $this->copyFile($filePath, $targetFile, $progressCallback);
                 // Mark for deletion AFTER verification
                 $filesToDelete[] = $filePath;
             }
@@ -2083,8 +2435,8 @@ class BookImportService
             $this->setFileOwnership($targetFile);
 
             // Also move matching PDF/ebook if they exist
-            $this->moveMatchingPdfFile($filePath, $targetDir);
-            $this->moveMatchingEbookFile($filePath, $targetDir);
+            $this->moveMatchingPdfFile($filePath, $targetDir, $warnCallback);
+            $this->moveMatchingEbookFile($filePath, $targetDir, $warnCallback);
         }
 
         // CRITICAL: Verify destination has files BEFORE deleting cross-filesystem copies
@@ -2103,7 +2455,7 @@ class BookImportService
     /**
      * Copy specific files to target directory (for multi-book parts)
      */
-    protected function copySpecificFiles(array $files, string $targetDir, ?callable $handleFileConflictCallback = null): void
+    protected function copySpecificFiles(array $files, string $targetDir, ?callable $handleFileConflictCallback = null, ?callable $warnCallback = null): void
     {
         if (!File::isDirectory($targetDir)) {
             File::makeDirectory($targetDir, 0775, true);
@@ -2128,22 +2480,21 @@ class BookImportService
                 $targetFile = $resolved;
             }
 
-            if (!File::copy($filePath, $targetFile)) {
-                throw new \Exception("Failed to copy file: {$filePath} to {$targetFile}");
-            }
+            $progressCallback = $this->createCopyProgressCallback($filename, $warnCallback);
+            $this->copyFile($filePath, $targetFile, $progressCallback);
 
             $this->setFileOwnership($targetFile);
 
             // Also copy matching PDF/ebook if they exist
-            $this->copyMatchingPdfFile($filePath, $targetDir);
-            $this->copyMatchingEbookFile($filePath, $targetDir);
+            $this->copyMatchingPdfFile($filePath, $targetDir, $warnCallback);
+            $this->copyMatchingEbookFile($filePath, $targetDir, $warnCallback);
         }
     }
 
     /**
      * Find and copy matching PDF file for an audio file
      */
-    protected function copyMatchingPdfFile(string $audioFilePath, string $targetDir): void
+    protected function copyMatchingPdfFile(string $audioFilePath, string $targetDir, ?callable $warnCallback = null): void
     {
         $pdfPath = $this->findMatchingPdfFile($audioFilePath);
 
@@ -2152,7 +2503,7 @@ class BookImportService
             $targetPdfPath = "{$targetDir}/{$pdfFilename}";
 
             try {
-                if (File::copy($pdfPath, $targetPdfPath)) {
+                if ($this->copyFile($pdfPath, $targetPdfPath)) {
                     $this->setFileOwnership($targetPdfPath);
                     Log::info("Copied matching PDF file", [
                         'pdf' => $pdfPath,
@@ -2171,7 +2522,7 @@ class BookImportService
     /**
      * Find and move matching PDF file for an audio file
      */
-    protected function moveMatchingPdfFile(string $audioFilePath, string $targetDir): void
+    protected function moveMatchingPdfFile(string $audioFilePath, string $targetDir, ?callable $warnCallback = null): void
     {
         $pdfPath = $this->findMatchingPdfFile($audioFilePath);
 
@@ -2190,7 +2541,7 @@ class BookImportService
                             'target' => $targetPdfPath,
                         ]);
                     }
-                } elseif (File::copy($pdfPath, $targetPdfPath)) {
+                } elseif ($this->copyFile($pdfPath, $targetPdfPath)) {
                     $this->setFileOwnership($targetPdfPath);
                     File::delete($pdfPath);
                     Log::info("Moved matching PDF file", [
@@ -2237,7 +2588,7 @@ class BookImportService
      * only ebook in the same directory — companion ebooks are usually named after
      * the book/series rather than the individual audio track).
      */
-    protected function copyMatchingEbookFile(string $audioFilePath, string $targetDir): void
+    protected function copyMatchingEbookFile(string $audioFilePath, string $targetDir, ?callable $warnCallback = null): void
     {
         $ebookPath = $this->findMatchingEbookFile($audioFilePath);
 
@@ -2246,7 +2597,7 @@ class BookImportService
             $targetEbookPath = "{$targetDir}/{$ebookFilename}";
 
             try {
-                if (File::copy($ebookPath, $targetEbookPath)) {
+                if ($this->copyFile($ebookPath, $targetEbookPath)) {
                     $this->setFileOwnership($targetEbookPath);
                     Log::info("Copied matching ebook file", [
                         'ebook' => $ebookPath,
@@ -2265,7 +2616,7 @@ class BookImportService
     /**
      * Find and move a matching ebook file for an audio file. See copyMatchingEbookFile().
      */
-    protected function moveMatchingEbookFile(string $audioFilePath, string $targetDir): void
+    protected function moveMatchingEbookFile(string $audioFilePath, string $targetDir, ?callable $warnCallback = null): void
     {
         $ebookPath = $this->findMatchingEbookFile($audioFilePath);
 
@@ -2284,7 +2635,7 @@ class BookImportService
                             'target' => $targetEbookPath,
                         ]);
                     }
-                } elseif (File::copy($ebookPath, $targetEbookPath)) {
+                } elseif ($this->copyFile($ebookPath, $targetEbookPath)) {
                     $this->setFileOwnership($targetEbookPath);
                     File::delete($ebookPath);
                     Log::info("Moved matching ebook file", [
@@ -3532,9 +3883,15 @@ class BookImportService
 
             try {
                 if ($copyFiles) {
-                    File::copy($sourceFilePath, $targetFile);
+                    $this->copyFile($sourceFilePath, $targetFile);
                 } else {
-                    File::move($sourceFilePath, $targetFile);
+                    $sameFileSystem = $this->areOnSameFileSystem($sourceFilePath, $targetFile);
+                    if ($sameFileSystem) {
+                        File::move($sourceFilePath, $targetFile);
+                    } else {
+                        $this->copyFile($sourceFilePath, $targetFile);
+                        File::delete($sourceFilePath);
+                    }
                 }
             } catch (\Exception $e) {
                 Log::warning("Error processing {$filename}: " . $e->getMessage());
@@ -4216,6 +4573,8 @@ class BookImportService
      */
     public function createAdditionalBundleBook(PendingDownloadBook $pendingBook, string $sharedDirectoryPath): Book
     {
+        $this->ensureDatabaseBackupComplete();
+
         $book = new Book();
         $book->title = $pendingBook->title;
         $book->description = $pendingBook->description;
@@ -10734,13 +11093,21 @@ class BookImportService
             return;
         }
 
+        $preloaded = $this->getPreloadedLookup($audiobook['path'] ?? '');
+        $isPreloaded = $preloaded !== null && !empty($preloaded['result']);
+
         if ($uiService) {
             $uiServiceLogCallback('📖 Processing: ' . $audiobook['name']);
             $uiServiceLogCallback('📁 Path: ' . $audiobook['path']);
             $uiServiceLogCallback(
                 '📄 Files: ' . count($audiobook['files']) . ' (' . $formatBytesCallback($audiobook['total_size']) . ')'
             );
-            $uiServiceLogCallback('🤖 Analyzing metadata with AI...');
+            if (!$isPreloaded) {
+                $uiServiceLogCallback('🤖 Analyzing metadata with AI...');
+                if (method_exists($uiService, 'updateLookupProgress')) {
+                    $uiService->updateLookupProgress('Analyzing metadata with AI...', self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_AI]);
+                }
+            }
         } else {
             $newLineCallback();
             $infoCallback("📖 Processing: " . $audiobook['name']);
@@ -10759,7 +11126,11 @@ class BookImportService
         $isInBookRoot = $realBookStorageRoot !== false && $realSourcePath !== false
             && str_starts_with($realSourcePath, $realBookStorageRoot . '/');
 
-        $aiMetadata = $processWithAICallback($audiobook);
+        if ($isPreloaded) {
+            $aiMetadata = $preloaded['result'];
+        } else {
+            $aiMetadata = $processWithAICallback($audiobook);
+        }
         $aiMetadata = $this->applyParentDirectoryManualOverrides($audiobook, $aiMetadata, $infoCallback);
 
         if ($isInBookRoot) {
@@ -11170,7 +11541,10 @@ class BookImportService
         }
 
         $genreBySource = [];
-        if (!$skipEnrichment) {
+        if (!$skipEnrichment && !$isPreloaded) {
+            if ($uiService && method_exists($uiService, 'updateLookupProgress')) {
+                $uiService->updateLookupProgress('Enriching with external metadata...', self::LOOKUP_STAGE_PERCENTAGES[self::LOOKUP_STAGE_ENRICHMENT]);
+            }
             $infoCallback("🔍 Attempting to enrich with external data...");
             $enrichedData = $enrichWithExternalDataCallback($aiMetadata);
             if ($enrichedData) {
@@ -11260,6 +11634,10 @@ class BookImportService
         // Clean series name from title after enrichment (enrichment may override with unclean title)
         if (!empty($aiMetadata['title']) && !empty($aiMetadata['series'])) {
             $aiMetadata['title'] = $this->removeSeriesFromTitle($aiMetadata['title'], $aiMetadata['series']);
+        }
+
+        if ($uiService && method_exists($uiService, 'clearLookupProgress')) {
+            $uiService->clearLookupProgress();
         }
 
         $newLineCallback();

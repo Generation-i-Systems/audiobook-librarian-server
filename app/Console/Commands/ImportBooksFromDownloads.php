@@ -27,6 +27,7 @@ use App\Traits\IsolatesErrorHandlers;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Process;
 
 class ImportBooksFromDownloads extends Command
 {
@@ -89,11 +90,18 @@ class ImportBooksFromDownloads extends Command
     // Background processing
     protected array $backgroundTasks = [];
     protected array $preloadedData = [];
-    protected bool $backgroundProcessingEnabled = true;
+    protected bool $backgroundProcessingEnabled = false;
     protected array $taskQueue = [];
     protected int $maxConcurrentTasks = 3;
     protected int $runningTaskCount = 0;
     protected $audioProcessor;
+
+    protected ?Process $databaseBackupProcess = null;
+    protected bool $databaseBackupCompleted = false;
+    protected ?Process $pendingNextBookLookupProcess = null;
+    protected ?string $pendingNextBookLookupPath = null;
+    protected array $currentAudiobooks = [];
+    protected int $currentIndex = 0;
 
     protected bool $inputInterrupted = false;
 
@@ -304,6 +312,10 @@ class ImportBooksFromDownloads extends Command
         if ($this->embeddedCoverTempFile && file_exists($this->embeddedCoverTempFile)) {
             @unlink($this->embeddedCoverTempFile);
         }
+
+        if ($this->databaseBackupProcess !== null && $this->databaseBackupProcess->isRunning()) {
+            $this->databaseBackupProcess->wait();
+        }
     }
 
     protected function handleLowConfidenceMetadata(array $audiobook, ?array &$aiMetadata): bool
@@ -501,30 +513,11 @@ class ImportBooksFromDownloads extends Command
                 return Command::FAILURE;
             }
 
-            // Create a database backup unless --no-backup is specified, and unless a
-            // recent-enough backup already exists (avoid re-backing up on every import run).
-            if (!$this->option('no-backup')) {
-                $hoursSinceLastBackup = BackupDatabase::hoursSinceLastBackup();
-                $minInterval = BackupDatabase::AUTO_BACKUP_MIN_INTERVAL_HOURS;
-                if ($hoursSinceLastBackup !== null && $hoursSinceLastBackup < $minInterval) {
-                    $this->uiService->logMessage(sprintf(
-                        'Skipping automatic database backup - last backup was created ' .
-                        '%.1f hour(s) ago (threshold: %.0f hours).',
-                        $hoursSinceLastBackup,
-                        $minInterval
-                    ));
-                } else {
-                    $this->uiService->logMessage('Creating a database backup before importing books...');
-
-                    // Capture backup command output and redirect to TUI log
-                    try {
-                        $this->callSilent('backup:database', ['--suffix' => 'import-books']);
-                        $this->uiService->logMessage('✓ Database backup created successfully.');
-                    } catch (\Exception $e) {
-                        $this->uiService->logMessage('⚠️  Database backup failed: ' . $e->getMessage());
-                    }
-                }
-            }
+            // Start database backup in the background (unless --no-backup or recent backup)
+            // and wire callback to ensure it finishes before any DB modification.
+            $this->startDatabaseBackupInBackground();
+            $this->getImportService()->setEnsureDatabaseBackupCallback(fn () => $this->ensureDatabaseBackupComplete());
+            $this->getImportService()->setOnCopyStartCallback(fn (array $audiobook) => $this->handleCopyStart());
 
             $this->uiService->logMessage("🚀 Starting automated audiobook import from download directories...");
 
@@ -594,7 +587,10 @@ class ImportBooksFromDownloads extends Command
             $this->showCostEstimate(count($audiobooks));
 
             // Process each audiobook
+            $this->currentAudiobooks = $audiobooks;
             foreach ($audiobooks as $index => $audiobook) {
+                $this->currentIndex = $index;
+                $this->resolveNextBookLookup($audiobook);
                 $this->progressSourceNumber = $index + 1;
                 $this->progressSourceTotal = count($audiobooks);
                 $this->uiService->updateProgress(
@@ -978,6 +974,8 @@ class ImportBooksFromDownloads extends Command
             return;
         }
 
+        $this->ensureDatabaseBackupComplete();
+
         $book->needs_review_reasons = $reasons === [] ? null : $reasons;
         $book->needs_review = $reasons !== [];
         $book->save();
@@ -1063,10 +1061,283 @@ class ImportBooksFromDownloads extends Command
     }
 
     /**
+     * Start the database backup asynchronously in the background so scanning, AI processing,
+     * and metadata review can proceed immediately without waiting for backup completion.
+     */
+    public function startDatabaseBackupInBackground(): void
+    {
+        if ($this->option('no-backup')) {
+            $this->databaseBackupCompleted = true;
+            return;
+        }
+
+        $hoursSinceLastBackup = BackupDatabase::hoursSinceLastBackup();
+        $minInterval = BackupDatabase::AUTO_BACKUP_MIN_INTERVAL_HOURS;
+        if ($hoursSinceLastBackup !== null && $hoursSinceLastBackup < $minInterval) {
+            $this->uiService?->logMessage(sprintf(
+                'Skipping automatic database backup - last backup was created ' .
+                '%.1f hour(s) ago (threshold: %.0f hours).',
+                $hoursSinceLastBackup,
+                $minInterval
+            ));
+            $this->databaseBackupCompleted = true;
+            return;
+        }
+
+        $this->uiService?->logMessage('🚀 Starting background database backup before import...');
+
+        try {
+            $this->databaseBackupProcess = $this->createDatabaseBackupProcess();
+            $this->databaseBackupProcess->start();
+        } catch (\Throwable $e) {
+            $this->uiService?->logMessage('⚠️  Could not start background database backup: ' . $e->getMessage());
+            $this->databaseBackupCompleted = true;
+        }
+    }
+
+    /**
+     * Factory method for creating the database backup process (allows test mocking)
+     */
+    protected function createDatabaseBackupProcess(): Process
+    {
+        $command = [PHP_BINARY, base_path('artisan'), 'backup:database', '--suffix=import-books'];
+        $process = new Process($command, base_path());
+        $process->setTimeout(600);
+        return $process;
+    }
+
+    /**
+     * Ensure the background database backup has completed before the first data change (insert/update).
+     */
+    public function ensureDatabaseBackupComplete(): void
+    {
+        if ($this->databaseBackupCompleted) {
+            return;
+        }
+
+        if ($this->databaseBackupProcess === null) {
+            $this->databaseBackupCompleted = true;
+            return;
+        }
+
+        if ($this->databaseBackupProcess->isRunning()) {
+            $this->uiService?->logMessage('⏳ Waiting for background database backup to complete before saving changes...');
+            $this->databaseBackupProcess->wait();
+        }
+
+        if ($this->databaseBackupProcess->isSuccessful()) {
+            $this->uiService?->logMessage('✓ Database backup created successfully.');
+        } else {
+            $error = trim($this->databaseBackupProcess->getErrorOutput() ?: $this->databaseBackupProcess->getOutput());
+            $this->uiService?->logMessage('⚠️  Database backup failed: ' . ($error ?: 'unknown error'));
+        }
+
+        $this->databaseBackupCompleted = true;
+        $this->databaseBackupProcess = null;
+    }
+
+    /**
+     * Non-blocking check for background database backup completion.
+     */
+    protected function checkBackgroundDatabaseBackupStatus(): void
+    {
+        if ($this->databaseBackupProcess !== null && !$this->databaseBackupProcess->isRunning() && !$this->databaseBackupCompleted) {
+            if ($this->databaseBackupProcess->isSuccessful()) {
+                $this->uiService?->logMessage('✓ Database backup created successfully.');
+            } else {
+                $error = trim($this->databaseBackupProcess->getErrorOutput() ?: $this->databaseBackupProcess->getOutput());
+                $this->uiService?->logMessage('⚠️  Database backup failed: ' . ($error ?: 'unknown error'));
+            }
+            $this->databaseBackupCompleted = true;
+            $this->databaseBackupProcess = null;
+        }
+    }
+
+    /**
+     * Triggered when file copy starts for current book: start data lookup in the background for the next book.
+     */
+    protected function handleCopyStart(): void
+    {
+        $nextIndex = $this->currentIndex + 1;
+        if (isset($this->currentAudiobooks[$nextIndex])) {
+            $nextAudiobook = $this->currentAudiobooks[$nextIndex];
+            $this->startNextBookLookupInBackground($nextAudiobook);
+        }
+    }
+
+    /**
+     * Start background data lookup for the next audiobook.
+     */
+    public function startNextBookLookupInBackground(?array $nextAudiobook): void
+    {
+        if ($nextAudiobook === null || empty($nextAudiobook['path'])) {
+            return;
+        }
+
+        if ($this->option('dry-run')) {
+            return;
+        }
+
+        // Don't start another process if one is already running for this path
+        if ($this->pendingNextBookLookupProcess !== null && $this->pendingNextBookLookupPath === $nextAudiobook['path']) {
+            return;
+        }
+
+        try {
+            $this->pendingNextBookLookupProcess = $this->createBookLookupProcess($nextAudiobook);
+            $this->pendingNextBookLookupPath = $nextAudiobook['path'];
+            $this->pendingNextBookLookupProcess->start();
+        } catch (\Throwable $e) {
+            $this->pendingNextBookLookupProcess = null;
+            $this->pendingNextBookLookupPath = null;
+        }
+    }
+
+    /**
+     * Factory method for creating the book lookup process (allows test mocking)
+     */
+    protected function createBookLookupProcess(array $nextAudiobook): Process
+    {
+        $command = [
+            PHP_BINARY,
+            base_path('artisan'),
+            'book:lookup',
+            $nextAudiobook['path'],
+        ];
+
+        if ($this->option('skip-enrichment')) {
+            $command[] = '--skip-enrichment';
+        }
+
+        $process = new Process($command, base_path());
+        $process->setTimeout(300);
+        return $process;
+    }
+
+    /**
+     * Resolve preloaded lookup for the active audiobook if background lookup was running.
+     */
+    public function resolveNextBookLookup(array $audiobook, bool $waitIfRunning = true): ?array
+    {
+        $path = $audiobook['path'] ?? '';
+        if ($this->pendingNextBookLookupProcess === null || $this->pendingNextBookLookupPath !== $path) {
+            return null;
+        }
+
+        $process = $this->pendingNextBookLookupProcess;
+
+        // If process is running and $waitIfRunning is true, stream progress and wait
+        if ($waitIfRunning) {
+            $startTime = microtime(true);
+            $lastPercent = 10;
+            $lastStageDesc = 'Analyzing metadata with AI...';
+            $spinnerChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+            $spinnerIdx = 0;
+
+            while ($process->isRunning()) {
+                $incremental = $process->getIncrementalOutput();
+                if ($incremental !== '') {
+                    $lines = array_filter(explode("\n", trim($incremental)));
+                    foreach ($lines as $line) {
+                        $data = json_decode(trim($line), true);
+                        if (is_array($data) && isset($data['percent'])) {
+                            $lastPercent = (int) $data['percent'];
+                            if (isset($data['message'])) {
+                                $lastStageDesc = $data['message'];
+                            }
+                        }
+                    }
+                }
+
+                $barWidth = 20;
+                $filled = (int) round($barWidth * ($lastPercent / 100));
+                $filled = max(0, min($barWidth, $filled));
+                $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
+                $spinner = $spinnerChars[$spinnerIdx % count($spinnerChars)];
+                $spinnerIdx++;
+                $elapsed = (int) (microtime(true) - $startTime);
+
+                $line = sprintf(
+                    "\e[1;35m%s Gathering data\e[0m: [\e[1;36m%s\e[1;35m] \e[1;33m%d%%\e[0m \e[1;37m%s\e[0m \e[90m(%ds)\e[0m",
+                    $spinner,
+                    $bar,
+                    $lastPercent,
+                    $lastStageDesc,
+                    $elapsed
+                );
+                $this->uiService?->logMessage($line);
+
+                usleep(100000); // 100ms
+            }
+        }
+
+        // If process is still running but $waitIfRunning is false (e.g. non-blocking inspection):
+        if ($process->isRunning()) {
+            $output = $process->getOutput();
+            $lastStage = null;
+            $lastPercent = 0;
+            $lastAiMetadata = null;
+
+            $lines = array_filter(explode("\n", trim($output)));
+            foreach ($lines as $line) {
+                $data = json_decode(trim($line), true);
+                if (is_array($data) && isset($data['percent'])) {
+                    $lastPercent = (int) $data['percent'];
+                    $lastStage = $data['stage'] ?? null;
+                    if (isset($data['ai_metadata'])) {
+                        $lastAiMetadata = $data['ai_metadata'];
+                    }
+                }
+            }
+
+            if ($lastStage !== null && $lastPercent > 0) {
+                $partial = [
+                    'percent' => $lastPercent,
+                    'stage' => $lastStage,
+                ];
+                if ($lastAiMetadata !== null) {
+                    $partial['ai_metadata'] = $lastAiMetadata;
+                }
+                $this->getImportService()->setPreloadedLookup($path, $partial);
+                return $partial;
+            }
+            return null;
+        }
+
+        // Process finished
+        $this->pendingNextBookLookupProcess = null;
+        $this->pendingNextBookLookupPath = null;
+
+        if ($process->isSuccessful()) {
+            $output = $process->getOutput();
+            $lines = array_filter(explode("\n", trim($output)));
+            foreach (array_reverse($lines) as $line) {
+                $data = json_decode(trim($line), true);
+                if (is_array($data) && isset($data['result'])) {
+                    $result = $data['result'];
+                    $result['percent'] = $data['percent'] ?? 100;
+                    $result['stage'] = $data['stage'] ?? BookImportService::LOOKUP_STAGE_FINALIZING;
+                    $this->getImportService()->setPreloadedLookup($path, [
+                        'percent' => $result['percent'],
+                        'stage' => $result['stage'],
+                        'result' => $result,
+                    ]);
+                    $this->uiService?->logMessage("\e[1;32m✅ Data gathering complete: [\e[32m" . str_repeat('█', 20) . "\e[1;32m] 100%\e[0m");
+                    return $result;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Process pending background tasks (enhanced with concurrent task management)
      */
     protected function processBackgroundTasks(): void
     {
+        $this->checkBackgroundDatabaseBackupStatus();
+
         $this->getImportService()->processBackgroundTasks(
             $this->backgroundTasks,
             fn () => $this->maintainConcurrentTasks(),
@@ -1360,14 +1631,16 @@ class ImportBooksFromDownloads extends Command
     protected function setupSignalHandlers(): void
     {
         if (extension_loaded('pcntl') && !app()->runningUnitTests()) {
-            // Handle Ctrl+C (SIGINT) and SIGTERM
+            // Handle Ctrl+C (SIGINT) and SIGTERM with restart_syscalls = false
+            // so blocking system calls (read, write, poll, copy) are interrupted
+            // immediately with EINTR instead of being silently auto-resumed by glibc's SA_RESTART.
             pcntl_signal(SIGINT, function () {
                 $this->handleUserInterruption();
-            });
+            }, false);
 
             pcntl_signal(SIGTERM, function () {
                 $this->handleUserInterruption();
-            });
+            }, false);
 
             // Terminal window resized — re-read dimensions and redraw at the new size
             // instead of staying stretched/clipped to whatever size we started at.

@@ -17,6 +17,12 @@ class ImportUIService implements ImportUIInterface
     protected array $currentBook = [];
     protected int $progressCurrent = 0;
     protected int $progressTotal = 0;
+    protected ?string $fileProgressFilename = null;
+    protected int $fileProgressPercent = 0;
+    protected string $fileProgressCopiedStr = '';
+    protected string $fileProgressTotalStr = '';
+    protected ?string $lookupProgressStep = null;
+    protected int $lookupProgressPercent = 0;
     protected array $promptLines = [];
     protected bool $alternateScreenEnabled = false;
     protected ?string $cachedCoverUrl = null;
@@ -1046,13 +1052,14 @@ class ImportUIService implements ImportUIInterface
     {
         $layout = $this->computeLayout();
         $y = $layout['progressY'];
+
         $percent = $this->progressTotal > 0 ? round(($this->progressCurrent / $this->progressTotal) * 100) : 0;
         $barWidth = $this->width - 30;
         $filledWidth = (int) ($barWidth * ($percent / 100));
         $bar = str_repeat("█", $filledWidth) . str_repeat("░", $barWidth - $filledWidth);
 
         $progressText = "\e[{$y};4H\e[1;33mProgress:\e[0m [\e[32m{$bar}\e[0m] " .
-            "{$percent}% ({$this->progressCurrent}/{$this->progressTotal})";
+            "{$percent}% ({$this->progressCurrent}/{$this->progressTotal})\e[K";
         $this->screen->write($progressText);
     }
 
@@ -1417,13 +1424,181 @@ class ImportUIService implements ImportUIInterface
         $this->renderFull();
     }
 
+    public function updateFileProgress(?string $filename, int $copied, int $total): void
+    {
+        $this->fileProgressFilename = $filename;
+        $this->fileProgressPercent = $total > 0 ? (int) round(($copied / $total) * 100) : 0;
+        $this->fileProgressCopiedStr = $this->formatBytesHelper($copied);
+        $this->fileProgressTotalStr = $this->formatBytesHelper($total);
+        $this->renderFull();
+    }
+
+    /**
+     * @return array{filename: string, percent: int, copied: string, total: string}|null
+     */
+    public function getActiveFileProgress(): ?array
+    {
+        if ($this->fileProgressFilename === null) {
+            return null;
+        }
+
+        return [
+            'filename' => $this->fileProgressFilename,
+            'percent' => $this->fileProgressPercent,
+            'copied' => $this->fileProgressCopiedStr,
+            'total' => $this->fileProgressTotalStr,
+        ];
+    }
+
+    public function updateLookupProgress(?string $step, int $percent): void
+    {
+        $this->lookupProgressStep = $step;
+        $this->lookupProgressPercent = max(0, min(100, $percent));
+
+        if ($step !== null) {
+            $barWidth = 20;
+            $filled = (int) round($barWidth * ($this->lookupProgressPercent / 100));
+            $filled = max(0, min($barWidth, $filled));
+            $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
+
+            if ($this->lookupProgressPercent >= 100) {
+                $line = sprintf(
+                    "\e[1;32m✅ Data gathering complete: [\e[32m%s\e[1;32m] 100%%\e[0m",
+                    str_repeat('█', $barWidth)
+                );
+            } else {
+                $line = sprintf(
+                    "\e[1;35m🔍 Gathering data\e[0m: [\e[1;36m%s\e[1;35m] \e[1;33m%d%%\e[0m \e[1;37m%s\e[0m",
+                    $bar,
+                    $this->lookupProgressPercent,
+                    $step
+                );
+            }
+            $this->logMessage($line);
+        }
+    }
+
+    public function clearLookupProgress(): void
+    {
+        if ($this->lookupProgressStep !== null) {
+            $this->lookupProgressStep = null;
+            $this->lookupProgressPercent = 0;
+            if ($this->plainMode) {
+                echo PHP_EOL;
+            } else {
+                $this->renderFull();
+            }
+        }
+    }
+
+    /**
+     * @return array{step: ?string, percent: int}|null
+     */
+    public function getActiveLookupProgress(): ?array
+    {
+        if ($this->lookupProgressStep === null) {
+            return null;
+        }
+
+        return [
+            'step' => $this->lookupProgressStep,
+            'percent' => $this->lookupProgressPercent,
+        ];
+    }
+
+    protected function formatBytesHelper(int $bytes): string
+    {
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $bytes = max($bytes, 0);
+        $pow = $bytes > 0 ? floor(log($bytes, 1024)) : 0;
+        $pow = min((int) $pow, count($units) - 1);
+        $value = round($bytes / (1024 ** $pow), 1);
+        return $value . ' ' . $units[$pow];
+    }
+
     public function logMessage(string $message): void
     {
         $message = mb_convert_encoding($message, 'UTF-8', 'UTF-8');
+        $plainMessage = preg_replace('/\e\[[0-9;]*[mK]/', '', $message) ?? $message;
+
         if ($this->plainMode) {
-            echo $message . PHP_EOL;
+            if (preg_match('/^(?:📋|📦|.*Gathering data|.*Looking up metadata)/u', $plainMessage)) {
+                echo "\r" . $message;
+            } elseif (preg_match('/^(?:✓ Copied|.*Data gathering complete|.*Metadata lookup complete)/u', $plainMessage)) {
+                echo "\r" . $message . PHP_EOL;
+            } else {
+                echo $message . PHP_EOL;
+            }
             return;
         }
+
+        // Parse copy progress messages to update active file progress and replace in-progress log lines
+        if (preg_match('/(?:📋|📦) Copying ([^:]+): \[.*?\] (\d+)% \((.*?)\s*\/\s*(.*?)\)/u', $plainMessage, $matches)) {
+            $this->fileProgressFilename = $matches[1];
+            $this->fileProgressPercent = (int) $matches[2];
+            $this->fileProgressCopiedStr = $matches[3];
+            $this->fileProgressTotalStr = $matches[4];
+
+            $count = count($this->logs);
+            if ($count > 0 && preg_match('/(?:📋|📦) Copying/u', preg_replace('/\e\[[0-9;]*[mK]/', '', $this->logs[$count - 1]))) {
+                $this->logs[$count - 1] = $message;
+            } else {
+                $this->logs[] = $message;
+            }
+            $this->pollScrollKeys();
+            $this->renderFull();
+            return;
+        }
+
+        if (preg_match('/✓ Copied ([^:]+):/u', $plainMessage, $matches)) {
+            $filename = $matches[1];
+            $this->fileProgressFilename = null;
+            $this->fileProgressPercent = 0;
+            $this->fileProgressCopiedStr = '';
+            $this->fileProgressTotalStr = '';
+
+            $count = count($this->logs);
+            if ($count > 0 && preg_match('/(?:📋|📦) Copying/u', preg_replace('/\e\[[0-9;]*[mK]/', '', $this->logs[$count - 1]))) {
+                $this->logs[$count - 1] = $message;
+            } else {
+                $this->logs[] = $message;
+            }
+            $this->pollScrollKeys();
+            $this->renderFull();
+            return;
+        }
+
+        // Parse lookup/gathering progress messages to update active lookup progress and replace in-progress log lines
+        if (preg_match('/(?:Gathering data|Looking up metadata): \[.*?\] (\d+)% (.*)/u', $plainMessage, $matches)) {
+            $this->lookupProgressPercent = (int) $matches[1];
+            $this->lookupProgressStep = trim($matches[2]);
+
+            $count = count($this->logs);
+            if ($count > 0 && preg_match('/(?:Gathering data|Looking up metadata)/u', preg_replace('/\e\[[0-9;]*[mK]/', '', $this->logs[$count - 1]))) {
+                $this->logs[$count - 1] = $message;
+            } else {
+                $this->logs[] = $message;
+            }
+            $this->pollScrollKeys();
+            $this->renderFull();
+            return;
+        }
+
+        if (preg_match('/(?:Data gathering complete|Metadata lookup complete)/u', $plainMessage)) {
+            $this->lookupProgressStep = null;
+            $this->lookupProgressPercent = 100;
+
+            $count = count($this->logs);
+            if ($count > 0 && preg_match('/(?:Gathering data|Looking up metadata)/u', preg_replace('/\e\[[0-9;]*[mK]/', '', $this->logs[$count - 1]))) {
+                $this->logs[$count - 1] = $message;
+            } else {
+                $this->logs[] = $message;
+            }
+            $this->pollScrollKeys();
+            $this->renderFull();
+            return;
+        }
+
         $this->logs[] = $message;
         $this->pollScrollKeys();
         $this->renderFull();

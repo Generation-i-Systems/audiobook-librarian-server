@@ -81,6 +81,11 @@ interface ImportUIInterface
     public function updateProgress(int $current, int $total): void;
 
     /**
+     * Update the file transfer progress indicator during file copies/moves
+     */
+    public function updateFileProgress(?string $filename, int $copied, int $total): void;
+
+    /**
      * Set the current book metadata for display
      */
     public function setCurrentBook(array $metadata): void;

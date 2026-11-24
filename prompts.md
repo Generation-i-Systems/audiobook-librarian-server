@@ -4,6 +4,26 @@ This file contains the text of prompts sent to the AI assistant.
 
 ---
 
+it still seems to hang after copying the first book with no progress indicated. Also the copy progress is showing at the top AND in the activity log. Leave the top for an overall progress and use a nicely colored line in the activity log for the copy and data gathering progress.
+
+---
+
+when getting info for a book it appears to hang while doing lookups. It should show a progress bar there too. And while the copy for one book is running the next book should start the data lookup. we don't need a progress bar for the work done in the background so in this case the progress may start at a point above 0. The amount of percentage assigned to each step should be based on an estimate of the lookup times for each step historically
+
+---
+
+update the import to do the database backup in the background but make sure it is complete before the first data change (insert/update)
+
+---
+
+with that change add a progress bar for the import
+
+---
+
+imports are stalling at an unknown point and ctrl-c doesn't even work I ran "ibk Death\ Masks" in the /media/downloads dir and clicked on accept and it hangs
+
+---
+
 when a book is edited in the admin or as an option in the `book` script update the book length based on the length, count, and list of the audio files if they have changed (based on simple file info)
 
 ---

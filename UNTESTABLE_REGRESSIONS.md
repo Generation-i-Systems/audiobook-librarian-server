@@ -119,6 +119,13 @@ These features require real directory trees and file contents on disk.
   writable by the web server user, or that uploaded files are actually served at the resulting
   `image_url` in production. A missing/broken symlink or permission mismatch on the real
   deployment silently produces badges with broken image links.
+- **Cross-filesystem file copy during import (e.g. NFS mounts)** — `BookImportService::copyFile()`
+  uses user-space chunked streams (`fread`/`fwrite`) rather than PHP's native `File::copy()` / `copy()`.
+  On Linux NFSv4.2 mounts (such as downloads staged on `/media/lyra_data` moving to `/media/audiobooks` on
+  `/media/lyra_data1`), PHP native `copy()` invokes `copy_file_range(2)` to request Server-Side Copy (SSC).
+  For large audio files (multi-hundred MB), the Linux kernel delegates SSC to `handle_async_copy()` which hangs
+  waiting for completion notifications (`CB_OFFLOAD`), freezing the import indefinitely. Automated tests on local
+  temporary filesystems cannot reproduce NFS SSC async copy deadlocks. Verify manually on real NFS cross-mount paths.
 
 ---
 
@@ -194,20 +201,17 @@ The import command uses raw TTY operations that cannot be driven by PHPUnit.
   should edit the prefilled default text, Enter should submit whatever's currently in the field,
   and Escape should discard any edits and leave the field's original value untouched (not blank
   it out, and not quit the import).
-- **Ctrl-C during a raw-TTY character read** — `readLineWithEditableDefault()`, `selectWithArrowKeys()`,
+- **Real-time file copy progress bar during import** (`BookImportService::createCopyProgressCallback`, `ImportUIService::drawProgress`, `ImportUIService::logMessage`) — unit tests verify in-place log replacement, progress string formatting, and plain-mode carriage return output, but real-time screen redraws and cursor positioning in the TUI alternate buffer (`--ui=hybrid`, `--ui=ncurses`) and unbuffered ANSI carriage returns in plain mode (`--ui=plain`) require visual confirmation in a real terminal while transferring large multi-hundred-MB audiobook files.
+- **Visual metadata lookup progress bar and pipelined background preloading during copy** (`ImportUIService::updateLookupProgress`, `BookImportService::lookupBookMetadata`, `ImportBooksFromDownloads::handleCopyStart`, `LookupBookMetadata`) — unit tests verify stage weight calculation (10% tags, 55% AI, 80% enrichment, 90% duplicates, 100% finalizing), progress rendering in TUI and plain mode, and background process hand-off starting at partial percentages (>0%). However, live external network latency (Gemini and Audible APIs), asynchronous process scheduling concurrently with chunked filesystem stream copying, and raw terminal redraws require interactive verification with multiple real audiobook downloads.
+- **Ctrl-C during blocking syscalls or raw-TTY character reads** — `readLineWithEditableDefault()`, `selectWithArrowKeys()`,
   and `selectFilteredWithArrowKeys()` in `ImportUIService.php` all read one raw character at a time
-  from `/dev/tty` while `setupSignalHandlers()` (`ImportBooksFromDownloads.php`) has a `pcntl_signal(SIGINT, ...)`
-  handler registered via `pcntl_async_signals(true)`. A plain blocking `fgetc()` at that point can
-  silently swallow SIGINT — glibc's `SA_RESTART` auto-resumes the interrupted `read()` syscall before
-  PHP's async dispatch ever gets control back to run the handler, so Ctrl-C appears to do nothing
-  (reproduced live: `book:import` hung with no visible way to cancel, confirmed by sending SIGINT
-  directly to the process and it not terminating). Fixed by routing all three call sites through
-  `ImportUIService::readCharInterruptible()`, which polls via `stream_select()` instead of blocking
-  directly, giving `$this->interrupted` a chance to be observed. This can't be driven by PHPUnit
-  (no real signal delivery mid-syscall in the test runner) — verify manually by starting `book:import`,
-  letting it reach any of these three prompts, and pressing Ctrl-C: it must exit promptly instead of
-  hanging. If a future raw-TTY read is added to `ImportUIService`, use `readCharInterruptible()` rather
-  than a bare `fgetc()`.
+  from `/dev/tty` while `setupSignalHandlers()` (`ImportBooksFromDownloads.php`) has `pcntl_signal(SIGINT, ..., false)`
+  and `pcntl_signal(SIGTERM, ..., false)` handlers registered via `pcntl_async_signals(true)`.
+  Without setting `restart_syscalls = false` in `pcntl_signal()`, glibc's `SA_RESTART` flag auto-resumes interrupted
+  blocking system calls (such as `read()` or kernel file offload calls) before PHP's async dispatch gets control to run
+  the handler, causing Ctrl-C to appear completely ignored (reproduced live during TTY prompt reads and during NFS file copies).
+  Signal handlers must maintain `restart_syscalls = false`, and raw TTY reads must use `ImportUIService::readCharInterruptible()`.
+  This cannot be driven by PHPUnit — verify manually by starting `book:import` and pressing Ctrl-C during prompts and file transfers.
 - **Automatic cover-source selection appears frozen in `--ui=hybrid`** — `handleCoverSelection()`
   (`BookImportService.php`) automatically prompts via `selectCoverWithPreview()` /
   `selectWithArrowKeys()` whenever a book has more than one cover source (e.g. an embedded cover
@@ -461,6 +465,8 @@ feature tests without running a real queue worker.
   isolated SQLite snapshot test and container smoke checks exercise SQLite, MySQL, and PostgreSQL
   backup creation. They cannot prove that a populated production database can be restored from
   the resulting file or that a host's custom backup directory has the right permissions.
+- **Background database backup during import** (`ImportBooksFromDownloads::startDatabaseBackupInBackground`, `BookImportService::ensureDatabaseBackupComplete`)
+  — automated unit tests mock the backup process and verify that persistence waits for process completion before the first database write. Real production mysqldump execution running concurrently with terminal UI rendering, file scanning, and AI processing requires verification in a live environment to ensure database lock contention does not delay scanning or interactive prompts.
 - **Database backup retention** (`DatabaseBackupPruner`, `scripts/prune-db-backups.php`) — tests
   exercise temporary files, named backup selection, and retention boundaries, but cannot prove that every real backup is
   restorable, that the configured production directory is the intended mount, or that files are
