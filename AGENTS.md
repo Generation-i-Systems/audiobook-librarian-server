@@ -353,4 +353,12 @@ php artisan test tests/Path/To/Module/
 
 ## Commit Guidelines (Project-Specific)
 
+- **MUST** make small, focused commits: one logical change per commit (one feature, one fix, one refactor)
+- **MUST NOT** commit unrelated changes together. If the working tree holds several unrelated changes, split them
+  into separate commits — stage by file, or by hunk (`git add -p`, or a filtered patch with `git apply --cached`)
+  when one file mixes changes. Commit docs (CHANGELOG, BLUEPRINT, prompts.md, UNTESTABLE_REGRESSIONS) with the
+  change they describe, not in a catch-all commit.
+- **MUST** review `git status` and `git diff --stat` before committing, and group the changes by purpose first.
+  When asked to "commit" with many unrelated changes pending, split them into several commits rather than one.
+- Leave stray scratch files (plan dumps, previews, `tmp/` output) out of commits
 - **MUST** prompt the user to commit and push if more than 10 files have been locally modified at the end of a response
