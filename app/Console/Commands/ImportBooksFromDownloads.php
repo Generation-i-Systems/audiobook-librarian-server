@@ -19,6 +19,8 @@ use App\Services\GoogleImageSearchService;
 use App\Contracts\ImportUIInterface;
 use App\Services\ImportCacheService;
 use App\Services\ImportUIService;
+use App\Services\Imports\ImportLookupCacheService;
+use App\Services\Imports\ImportLookupRunner;
 use App\Services\PromptsUIService;
 use App\Traits\GenreMapping;
 use App\Traits\BookImportTrait;
@@ -53,6 +55,11 @@ class ImportBooksFromDownloads extends Command
                             {--no-backup : Skip automatic database backup}
                             {--no-cache : Disable background processing cache}
                             {--clear-cache : Clear background processing cache before starting}
+                            {--no-prefetch : Do not pre-compute lookup data in a background worker, and ignore the lookup cache}
+                            {--prefetch-generate : Generate the lookup cache for the given path(s) instead of importing}
+                            {--prefetch-status : Show the prefetch queue and a one-line summary per book (all entries if no path) instead of importing}
+                            {--prefetch-show : Show the lookup cache for the given path(s) (all entries if none) instead of importing}
+                            {--prefetch-clear : Clear the lookup cache for the given path(s) (all entries if none) instead of importing}
                             {--force-audio : Force audio transcription even when AI confidence is high}
                             {--include-narrator : Include narrator in generated directory paths}
                              {--include-old : Include OpenAudible books_old directory when scanning}
@@ -98,6 +105,11 @@ class ImportBooksFromDownloads extends Command
 
     protected ?Process $databaseBackupProcess = null;
     protected bool $databaseBackupCompleted = false;
+    protected ?Process $prefetchProcess = null;
+    protected ?string $prefetchPathsFile = null;
+    protected bool $prefetchFinished = false;
+    protected bool $prefetchArmed = false;
+    protected ?ImportLookupCacheService $lookupCache = null;
     protected ?Process $pendingNextBookLookupProcess = null;
     protected ?string $pendingNextBookLookupPath = null;
     protected array $currentAudiobooks = [];
@@ -316,6 +328,13 @@ class ImportBooksFromDownloads extends Command
         if ($this->databaseBackupProcess !== null && $this->databaseBackupProcess->isRunning()) {
             $this->databaseBackupProcess->wait();
         }
+
+        // Reached on exit() paths (quit, Ctrl+C) that skip handle()'s finally block.
+        try {
+            $this->finishLookupPrefetch();
+        } catch (\Throwable) {
+            // At shutdown the container may already be torn down; the worker exits on its own.
+        }
     }
 
     protected function handleLowConfidenceMetadata(array $audiobook, ?array &$aiMetadata): bool
@@ -468,6 +487,12 @@ class ImportBooksFromDownloads extends Command
      */
     public function handle()
     {
+        if ($this->lookupFlag('prefetch-generate') || $this->lookupFlag('prefetch-show') || $this->lookupFlag('prefetch-status') || $this->lookupFlag('prefetch-clear')) {
+            return $this->handleLookupCacheMode();
+        }
+
+        $this->prefetchArmed = true;
+
         $uiMode = (string) ($this->option('ui') ?? 'hybrid');
 
         if (!$this->uiService) {
@@ -586,10 +611,13 @@ class ImportBooksFromDownloads extends Command
             // Show cost estimate for AI processing
             $this->showCostEstimate(count($audiobooks));
 
+            $this->startLookupPrefetch($audiobooks);
+
             // Process each audiobook
             $this->currentAudiobooks = $audiobooks;
             foreach ($audiobooks as $index => $audiobook) {
                 $this->currentIndex = $index;
+                $this->applyCachedLookup($audiobook);
                 $this->resolveNextBookLookup($audiobook);
                 $this->progressSourceNumber = $index + 1;
                 $this->progressSourceTotal = count($audiobooks);
@@ -603,7 +631,11 @@ class ImportBooksFromDownloads extends Command
                     $this->startBackgroundProcessing($audiobooks, $index);
 
                     $this->uiService->logMessage("Debug: Calling processAudiobook for: " . $audiobook['name']);
+                    $importedBefore = count($this->processedBooks);
                     $this->processAudiobook($audiobook);
+                    if (count($this->processedBooks) > $importedBefore) {
+                        $this->forgetCachedLookup($audiobook['path']);
+                    }
                 } catch (\Exception $e) {
                     $errorMessage = $e->getMessage();
 
@@ -650,10 +682,454 @@ class ImportBooksFromDownloads extends Command
             if ($this->uiService) {
                 $this->uiService->clear();
             }
+            $this->finishLookupPrefetch();
             $this->outputFinalSummary();
         }
 
         return Command::SUCCESS;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Lookup cache: a background worker pre-computes the initial import data ahead of the UI.
+    // ---------------------------------------------------------------------------------------------
+
+    protected function getLookupCache(): ImportLookupCacheService
+    {
+        return $this->lookupCache ??= app(ImportLookupCacheService::class);
+    }
+
+    protected function lookupCacheVariant(): string
+    {
+        $model = $this->input->hasOption('model') ? $this->option('model') : null;
+
+        return $this->getLookupCache()->variant(
+            is_string($model) && $model !== '' ? $model : null,
+            $this->lookupFlag('skip-enrichment')
+        );
+    }
+
+    /**
+     * The cache is read and written only for real imports that did not opt out.
+     */
+    protected function lookupCacheActive(): bool
+    {
+        return !$this->lookupFlag('no-prefetch') && !$this->lookupFlag('dry-run');
+    }
+
+    /**
+     * Option lookup that tolerates subclasses with their own signature (the prefetch is optional everywhere).
+     */
+    protected function lookupFlag(string $name): bool
+    {
+        return $this->input->hasOption($name) && (bool) $this->input->getOption($name);
+    }
+
+    /**
+     * May the interactive import look this book up itself? Claims it so the prefetch worker skips it,
+     * and defers (false) when the worker already has it running or finished.
+     */
+    protected function foregroundMayLookUp(string $path): bool
+    {
+        try {
+            $cache = $this->getLookupCache();
+            $entry = $cache->entry($path);
+            if ($entry === null || $entry->status === ImportLookupCacheService::STATUS_FOREGROUND) {
+                return true;
+            }
+            if ($entry->status === ImportLookupCacheService::STATUS_COMPLETE) {
+                return !$cache->isValid($entry, $this->lookupCacheVariant());
+            }
+
+            return $cache->claimForForeground($path, (int) getmypid());
+        } catch (\Throwable $e) {
+            Log::channel('import')->warning('Lookup cache claim failed', ['path' => $path, 'error' => $e->getMessage()]);
+
+            return true;
+        }
+    }
+
+    /**
+     * Hand a prefetched lookup result to the importer as a preloaded lookup. If the worker is mid-way
+     * through this book, wait for it (showing its progress) instead of doing the work twice. If it has
+     * not started the book, claim it and return false so the normal inline lookup runs. A miss is normal.
+     */
+    protected function applyCachedLookup(array $audiobook): bool
+    {
+        $path = (string) ($audiobook['path'] ?? '');
+        if ($path === '' || !$this->lookupCacheActive()) {
+            return false;
+        }
+
+        try {
+            $cache = $this->getLookupCache();
+            $variant = $this->lookupCacheVariant();
+
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $entry = $cache->entry($path);
+                if ($entry === null) {
+                    return false;
+                }
+                if ($cache->isValid($entry, $variant)) {
+                    $result = $cache->decode($entry);
+                    if ($result === null) {
+                        return false;
+                    }
+                    $this->getImportService()->setPreloadedLookup($path, [
+                        'percent' => 100,
+                        'stage' => BookImportService::LOOKUP_STAGE_FINALIZING,
+                        'result' => $result,
+                    ]);
+                    // The worker already read the file tags; priming them spares re-reading large audio files.
+                    $tags = $cache->context($entry)['tags'] ?? null;
+                    if (is_array($tags) && $tags !== []) {
+                        $this->getImportService()->primeTagMetadata($audiobook, $tags);
+                    }
+                    $this->uiService?->logMessage('⚡ Using prefetched lookup data');
+
+                    return true;
+                }
+                if ($entry->status === ImportLookupCacheService::STATUS_RUNNING && $cache->isOwnerAlive($entry)) {
+                    $this->waitForPrefetchedLookup($path);
+
+                    continue;
+                }
+                if ($this->foregroundMayLookUp($path)) {
+                    return false;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::channel('import')->warning('Lookup cache read failed', ['path' => $path, 'error' => $e->getMessage()]);
+        }
+
+        return false;
+    }
+
+    /**
+     * Block until the worker finishes (or abandons) this book, rendering its stored progress like an inline lookup.
+     */
+    protected function waitForPrefetchedLookup(string $path): void
+    {
+        $cache = $this->getLookupCache();
+        $start = microtime(true);
+        $spinner = 0;
+        while (microtime(true) - $start < 1800) {
+            $entry = $cache->entry($path);
+            if ($entry === null || $entry->status !== ImportLookupCacheService::STATUS_RUNNING || !$cache->isOwnerAlive($entry)) {
+                return;
+            }
+            $this->uiService?->logMessage($this->gatheringProgressLine(
+                max(1, (int) $entry->percent),
+                $entry->message ?? 'Prefetch in progress...',
+                (int) (microtime(true) - $start),
+                $spinner++
+            ));
+            usleep(150000);
+        }
+    }
+
+    protected function forgetCachedLookup(string $path): void
+    {
+        if (!$this->lookupCacheActive()) {
+            return;
+        }
+        try {
+            $this->getLookupCache()->forget($path);
+        } catch (\Throwable $e) {
+            Log::channel('import')->warning('Lookup cache clear failed', ['path' => $path, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Start the worker that generates lookup data for the rest of the batch while the user reviews book 1.
+     */
+    protected function startLookupPrefetch(array $audiobooks): void
+    {
+        $paths = array_values(array_filter(array_map(
+            static fn (array $book): string => (string) ($book['path'] ?? ''),
+            $audiobooks
+        )));
+        if (!$this->lookupCacheActive() || count($paths) < 2) {
+            return;
+        }
+
+        try {
+            // Queue every book first so the import knows a worker is responsible for it (and can claim
+            // book 1 itself before the worker has even booted). Without rows it simply looks up inline.
+            $this->getLookupCache()->prepareBatch($paths, $this->lookupCacheVariant(), (int) getmypid());
+
+            $dir = storage_path('app/audiobook-cache');
+            File::ensureDirectoryExists($dir);
+            $this->prefetchPathsFile = $dir . '/prefetch-paths-' . getmypid() . '.json';
+            file_put_contents($this->prefetchPathsFile, json_encode($paths, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+
+            $this->prefetchProcess = $this->createPrefetchProcess($this->prefetchPathsFile);
+            $this->prefetchProcess->start();
+            $this->uiService?->logMessage('🧠 Prefetching lookup data for ' . count($paths) . ' book(s) in the background');
+        } catch (\Throwable $e) {
+            $this->prefetchProcess = null;
+            $this->uiService?->logMessage('⚠️  Could not start lookup prefetch: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Factory for the prefetch worker process (allows test mocking)
+     */
+    protected function createPrefetchProcess(string $pathsFile): Process
+    {
+        $command = [
+            PHP_BINARY,
+            base_path('artisan'),
+            'book:prefetch-lookups',
+            '--paths-file=' . $pathsFile,
+            '--parent-pid=' . getmypid(),
+        ];
+        $model = $this->input->hasOption('model') ? $this->option('model') : null;
+        if (is_string($model) && $model !== '') {
+            $command[] = '--model=' . $model;
+        }
+        if ($this->lookupFlag('skip-enrichment')) {
+            $command[] = '--skip-enrichment';
+        }
+
+        $process = new Process($command, base_path());
+        $process->setTimeout(null);
+        // Nothing reads this process's pipes; once they fill (~64 KB, about 80 books of chatter) the worker
+        // would block in write() forever. Failures are logged to the import log by the worker itself.
+        $process->disableOutput();
+
+        return $process;
+    }
+
+    /**
+     * On import exit: stop the worker, then verify the cache and drop entries whose source no longer exists.
+     */
+    protected function finishLookupPrefetch(): void
+    {
+        // Not armed when the command object was only constructed (e.g. `artisan list`) or ran a cache mode.
+        if ($this->prefetchFinished || !$this->prefetchArmed) {
+            return;
+        }
+        $this->prefetchFinished = true;
+
+        try {
+            if ($this->prefetchProcess !== null && $this->prefetchProcess->isRunning()) {
+                $this->prefetchProcess->stop(5);
+            }
+        } catch (\Throwable) {
+            // Worker also exits by itself once this process is gone.
+        }
+        $this->prefetchProcess = null;
+        if ($this->prefetchPathsFile !== null) {
+            @unlink($this->prefetchPathsFile);
+            $this->prefetchPathsFile = null;
+        }
+
+        if (!$this->lookupCacheActive()) {
+            return;
+        }
+        try {
+            // Rows this run queued or claimed but never finished (and any left by dead runs) must not linger.
+            $this->getLookupCache()->releaseAbandoned((int) getmypid());
+            $removed = $this->getLookupCache()->purgeMissing();
+            if ($removed > 0) {
+                $this->info("🧹 Removed {$removed} lookup cache entr" . ($removed === 1 ? 'y' : 'ies') . ' for files that no longer exist');
+            }
+        } catch (\Throwable $e) {
+            Log::channel('import')->warning('Lookup cache verification failed', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * --prefetch-generate / --prefetch-show / --prefetch-clear: operate on the lookup cache instead of importing.
+     */
+    protected function handleLookupCacheMode(): int
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('import_lookup_cache')) {
+            $this->error('The lookup cache table does not exist yet - run "php artisan migrate" (prefetch is skipped until then).');
+
+            return Command::FAILURE;
+        }
+
+        $paths = array_values(array_filter((array) $this->argument('path'), 'is_string'));
+        $cache = $this->getLookupCache();
+
+        if ($this->lookupFlag('prefetch-generate')) {
+            if ($paths === []) {
+                $this->error('--prefetch-generate needs at least one file or folder path.');
+
+                return Command::FAILURE;
+            }
+
+            return $this->generateLookupCache($paths);
+        }
+
+        $entries = $cache->all($this->lookupFlag('prefetch-status'));
+        if ($paths !== []) {
+            $roots = array_map(fn (string $path): string => $cache->normalizePath($path), $paths);
+            $entries = $entries->filter(static function ($entry) use ($roots): bool {
+                foreach ($roots as $root) {
+                    if ($entry->path === $root || str_starts_with($entry->path, $root . '/')) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })->values();
+        }
+
+        if ($this->lookupFlag('prefetch-clear')) {
+            if ($paths === [] && $entries->isNotEmpty() && !$this->lookupFlag('force')
+                && !$this->confirm('Clear ALL ' . $entries->count() . ' lookup cache entries?', false)) {
+                return Command::SUCCESS;
+            }
+            foreach ($entries as $entry) {
+                $cache->forget($entry->path);
+            }
+            $this->info('Cleared ' . $entries->count() . ' lookup cache entr' . ($entries->count() === 1 ? 'y' : 'ies') . '.');
+
+            return Command::SUCCESS;
+        }
+
+        if ($this->lookupFlag('prefetch-status')) {
+            return $this->showLookupQueue($entries);
+        }
+
+        return $this->showLookupCache($entries);
+    }
+
+    /**
+     * Queue order, one line per book, plus a count summary.
+     *
+     * @param \Illuminate\Support\Collection<int, \App\Models\Imports\ImportLookupCacheEntry> $entries
+     */
+    protected function showLookupQueue($entries): int
+    {
+        if ($entries->isEmpty()) {
+            $this->info('The prefetch queue is empty.');
+
+            return Command::SUCCESS;
+        }
+
+        $cache = $this->getLookupCache();
+        $counts = [];
+        foreach ($entries as $position => $entry) {
+            $entry = $cache->entry($entry->path) ?? $entry; // the listing omits the (large) result column
+            $label = $this->lookupCacheStateLabel($entry, $cache->isValid($entry));
+            $counts[explode(' ', $label)[0]] = ($counts[explode(' ', $label)[0]] ?? 0) + 1;
+
+            $detail = $entry->message ?? '';
+            if ($entry->status === ImportLookupCacheService::STATUS_COMPLETE) {
+                $result = $cache->decode($entry) ?? [];
+                $authors = is_array($result['authors'] ?? null) ? implode(', ', $result['authors']) : (string) ($result['author'] ?? '');
+                $detail = trim(($result['title'] ?? '?') . ($authors !== '' ? ' - ' . $authors : '')
+                    . (isset($result['confidence']) ? ' (conf ' . $result['confidence'] . ')' : ''));
+            }
+            $this->line(sprintf('%3d. %-14s %s  [%s]', $position + 1, $label, $detail, basename($entry->path)));
+        }
+
+        $parts = [];
+        foreach ($counts as $state => $count) {
+            $parts[] = $count . ' ' . $state;
+        }
+        $this->info($entries->count() . ' book(s): ' . implode(', ', $parts));
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * @param array<int, string> $paths
+     */
+    protected function generateLookupCache(array $paths): int
+    {
+        $cache = $this->getLookupCache();
+        $runner = app(ImportLookupRunner::class);
+        $skipEnrichment = $this->lookupFlag('skip-enrichment');
+        $model = $this->input->hasOption('model') ? $this->option('model') : null;
+        $model = is_string($model) && $model !== '' ? $model : null;
+        $variant = $cache->variant($model, $skipEnrichment);
+
+        $audiobooks = $this->processSpecificPaths($paths);
+        if ($audiobooks === []) {
+            $this->warn('No audiobooks found at the given path(s).');
+
+            return Command::FAILURE;
+        }
+
+        $failed = 0;
+        foreach ($audiobooks as $audiobook) {
+            $path = (string) $audiobook['path'];
+            $this->info('Generating lookup data: ' . $path);
+            try {
+                $run = $runner->runWithContext($path, $skipEnrichment, false, $model);
+                $cache->put($path, $variant, $run['result'], $run['context']);
+            } catch (\Throwable $e) {
+                $failed++;
+                $this->error('  failed: ' . $e->getMessage());
+            }
+        }
+        $this->info('Cached ' . (count($audiobooks) - $failed) . ' of ' . count($audiobooks) . ' book(s).');
+
+        return $failed === 0 ? Command::SUCCESS : Command::FAILURE;
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, \App\Models\Imports\ImportLookupCacheEntry> $entries
+     */
+    protected function showLookupCache($entries): int
+    {
+        if ($entries->isEmpty()) {
+            $this->info('The lookup cache has no matching entries.');
+
+            return Command::SUCCESS;
+        }
+
+        $cache = $this->getLookupCache();
+        $rows = [];
+        foreach ($entries as $entry) {
+            $entry = $cache->entry($entry->path) ?? $entry; // the listing omits the (large) result column
+            $result = $cache->decode($entry) ?? [];
+            $valid = $cache->isValid($entry);
+            $rows[] = [
+                $entry->path,
+                $this->lookupCacheStateLabel($entry, $valid),
+                (string) $entry->updated_at,
+                (string) ($result['title'] ?? ''),
+                is_array($result['authors'] ?? null) ? implode(', ', $result['authors']) : (string) ($result['author'] ?? ''),
+                (string) ($result['confidence'] ?? ''),
+            ];
+            if ($this->output->isVerbose()) {
+                $rows[count($rows) - 1][] = json_encode($this->abbreviateForDisplay($result), JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+            }
+        }
+        $headers = ['Path', 'State', 'Updated', 'Title', 'Author', 'Conf.'];
+        if ($this->output->isVerbose()) {
+            $headers[] = 'Data';
+        }
+        $this->table($headers, $rows);
+
+        return Command::SUCCESS;
+    }
+
+    protected function lookupCacheStateLabel(\App\Models\Imports\ImportLookupCacheEntry $entry, bool $valid): string
+    {
+        if ($entry->status !== ImportLookupCacheService::STATUS_COMPLETE) {
+            return $entry->status . ' ' . $entry->percent . '%';
+        }
+
+        return $valid ? 'valid' : (file_exists($entry->path) ? 'stale' : 'missing');
+    }
+
+    protected function abbreviateForDisplay(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = $this->abbreviateForDisplay($value);
+            } elseif (is_string($value) && strlen($value) > 300) {
+                $data[$key] = '[' . strlen($value) . ' bytes]';
+            }
+        }
+
+        return $data;
     }
 
     private function outputFinalSummary(): void
@@ -1178,6 +1654,11 @@ class ImportBooksFromDownloads extends Command
             return;
         }
 
+        // The prefetch worker has (or is producing) this book's lookup; the main loop will use it.
+        if ($this->lookupCacheActive() && !$this->foregroundMayLookUp($nextAudiobook['path'])) {
+            return;
+        }
+
         // Don't start another process if one is already running for this path
         if ($this->pendingNextBookLookupProcess !== null && $this->pendingNextBookLookupPath === $nextAudiobook['path']) {
             return;
@@ -1231,7 +1712,6 @@ class ImportBooksFromDownloads extends Command
             $startTime = microtime(true);
             $lastPercent = 10;
             $lastStageDesc = 'Analyzing metadata with AI...';
-            $spinnerChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             $spinnerIdx = 0;
 
             while ($process->isRunning()) {
@@ -1249,22 +1729,8 @@ class ImportBooksFromDownloads extends Command
                     }
                 }
 
-                $barWidth = 20;
-                $filled = (int) round($barWidth * ($lastPercent / 100));
-                $filled = max(0, min($barWidth, $filled));
-                $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
-                $spinner = $spinnerChars[$spinnerIdx % count($spinnerChars)];
+                $line = $this->gatheringProgressLine($lastPercent, $lastStageDesc, (int) (microtime(true) - $startTime), $spinnerIdx);
                 $spinnerIdx++;
-                $elapsed = (int) (microtime(true) - $startTime);
-
-                $line = sprintf(
-                    "\e[1;35m%s Gathering data\e[0m: [\e[1;36m%s\e[1;35m] \e[1;33m%d%%\e[0m \e[1;37m%s\e[0m \e[90m(%ds)\e[0m",
-                    $spinner,
-                    $bar,
-                    $lastPercent,
-                    $lastStageDesc,
-                    $elapsed
-                );
                 $this->uiService?->logMessage($line);
 
                 usleep(100000); // 100ms
@@ -1314,7 +1780,7 @@ class ImportBooksFromDownloads extends Command
             foreach (array_reverse($lines) as $line) {
                 $data = json_decode(trim($line), true);
                 if (is_array($data) && isset($data['result'])) {
-                    $result = $data['result'];
+                    $result = $this->getImportService()->decodeLookupResultFromTransport($data['result']);
                     $result['percent'] = $data['percent'] ?? 100;
                     $result['stage'] = $data['stage'] ?? BookImportService::LOOKUP_STAGE_FINALIZING;
                     $this->getImportService()->setPreloadedLookup($path, [
@@ -1329,6 +1795,26 @@ class ImportBooksFromDownloads extends Command
         }
 
         return null;
+    }
+
+    /**
+     * One in-place "Gathering data" progress line, shared by the pipelined lookup and the prefetch wait.
+     */
+    protected function gatheringProgressLine(int $percent, string $description, int $elapsedSeconds, int $spinnerIndex): string
+    {
+        $spinnerChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+        $barWidth = 20;
+        $filled = max(0, min($barWidth, (int) round($barWidth * ($percent / 100))));
+        $bar = str_repeat('█', $filled) . str_repeat('░', $barWidth - $filled);
+
+        return sprintf(
+            "\e[1;35m%s Gathering data\e[0m: [\e[1;36m%s\e[1;35m] \e[1;33m%d%%\e[0m \e[1;37m%s\e[0m \e[90m(%ds)\e[0m",
+            $spinnerChars[$spinnerIndex % count($spinnerChars)],
+            $bar,
+            $percent,
+            $description,
+            $elapsedSeconds
+        );
     }
 
     /**

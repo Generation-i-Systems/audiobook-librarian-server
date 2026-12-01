@@ -760,3 +760,9 @@ generate server specific instructions for installing the apps (including beta if
 ## 2026-11-09: list view tags row
 
 add a row that spans the title through length columns on every row of /books that lists tags on each book
+
+## 2026-12-01: Import lookup prefetch
+
+add an option that is enabled by default on the command line to have another thread of work that moves ahead of the UI generating the initial import data for all imports in the batch. it should store the data in the db in temporary files keyed on the file path of the import. it does not have to be a 100% hit rate but doing the initial processing separately and not waiting for the user will greatly speed up large imports. the cache should be skippable and cleared upon import. and upon import exit do a verification pass on the cache to clear the records for files that no longer exist. there should also be flags that can be given to the import that instead of running an import on a directory or file is generates, shows or clears the cache for that book
+
+the prefetch should always be optional. and an attempt should be made to avoid doing the work twice. for example on the first import in the batch. or if the prefetch is already running when the user moves on to the next book. the prefetch should be able to show the progress just like an inline fetch. an in-memory sqlite isn't a good answer because the prefetch should be storing data outside of the current import process in case it needs to be canceled and restarted

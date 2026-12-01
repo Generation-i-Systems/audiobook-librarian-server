@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Services\AIBookProcessor;
 use App\Services\BookImportService;
+use App\Services\Imports\ImportLookupRunner;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -19,7 +19,8 @@ class LookupBookMetadata extends Command
     protected $description = 'Perform metadata lookup for an audiobook with progressive stage progress';
 
     public function __construct(
-        protected BookImportService $importService
+        protected BookImportService $importService,
+        protected ImportLookupRunner $runner
     ) {
         parent::__construct();
     }
@@ -30,25 +31,6 @@ class LookupBookMetadata extends Command
         if (!File::exists($path)) {
             $this->error("Directory does not exist: {$path}");
             return Command::FAILURE;
-        }
-
-        $audiobook = $this->importService->processAudiobookDirectory($path);
-        if ($audiobook === null) {
-            $audiobook = [
-                'name' => basename($path),
-                'path' => $path,
-                'files' => [],
-                'total_size' => 0,
-            ];
-        }
-
-        $aiProcessor = null;
-        if (!$this->option('no-ai')) {
-            try {
-                $aiProcessor = new AIBookProcessor(null, true);
-            } catch (\Throwable) {
-                $aiProcessor = null;
-            }
         }
 
         $progressCallback = function (string $stage, int $percent, string $message, ?array $extra = null) {
@@ -63,25 +45,21 @@ class LookupBookMetadata extends Command
             $this->line(json_encode($payload));
         };
 
-        $options = [
-            'skip_enrichment' => (bool) $this->option('skip-enrichment'),
-            'mock_ai' => (bool) $this->option('no-ai'),
-        ];
-
         try {
-            $result = $this->importService->lookupBookMetadata(
-                $audiobook,
-                $aiProcessor,
-                $progressCallback,
-                $options
+            $result = $this->runner->run(
+                $path,
+                (bool) $this->option('skip-enrichment'),
+                (bool) $this->option('no-ai'),
+                null,
+                $progressCallback
             );
 
             $this->line(json_encode([
                 'stage' => BookImportService::LOOKUP_STAGE_FINALIZING,
                 'percent' => 100,
                 'message' => 'Metadata lookup complete',
-                'result' => $result,
-            ]));
+                'result' => $this->importService->encodeLookupResultForTransport($result),
+            ], JSON_INVALID_UTF8_SUBSTITUTE));
 
             return Command::SUCCESS;
         } catch (\Throwable $e) {

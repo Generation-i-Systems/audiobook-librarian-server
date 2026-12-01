@@ -155,6 +155,38 @@ class BookImportService
         }
     }
 
+    /**
+     * Make a lookup result JSON-safe for hand-off from the background `book:lookup` process.
+     * Binary strings (embedded cover bytes) are not valid UTF-8 and would make json_encode() fail.
+     */
+    public function encodeLookupResultForTransport(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = $this->encodeLookupResultForTransport($value);
+            } elseif (is_string($value) && !mb_check_encoding($value, 'UTF-8')) {
+                $data[$key] = ['__b64' => base64_encode($value)];
+            }
+        }
+
+        return $data;
+    }
+
+    public function decodeLookupResultFromTransport(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                if (count($value) === 1 && isset($value['__b64']) && is_string($value['__b64'])) {
+                    $data[$key] = (string) base64_decode($value['__b64'], true);
+                } else {
+                    $data[$key] = $this->decodeLookupResultFromTransport($value);
+                }
+            }
+        }
+
+        return $data;
+    }
+
     public function setPreloadedLookup(string $path, array $lookupData): void
     {
         $this->preloadedLookups[$path] = $lookupData;
@@ -289,6 +321,8 @@ class BookImportService
             'percent' => 100,
             'stage' => self::LOOKUP_STAGE_FINALIZING,
             'result' => $result,
+            'tags' => $tagMetadata,
+            'open_audible' => $openAudibleMetadata,
         ]);
 
         return $result;
