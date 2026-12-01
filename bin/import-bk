@@ -85,8 +85,19 @@ debug "Project root: $PROJECT_ROOT"
 debug "Options: ${opts[*]}"
 debug "Arguments: ${args[*]}"
 
+# Prefetch cache views/maintenance with no path cover the whole cache, not just the current directory
+cache_view_only=0
+for opt in "${opts[@]}"; do
+    case "$opt" in
+        --prefetch-status|--prefetch-show|--prefetch-clear) cache_view_only=1 ;;
+    esac
+done
+
 # If no arguments provided, use current working directory
-if [ ${#args[@]} -eq 0 ]; then
+if [ ${#args[@]} -eq 0 ] && [ "$cache_view_only" -eq 1 ]; then
+    cd "$PROJECT_ROOT" || exit 1
+    php artisan book:import "${opts[@]}"
+elif [ ${#args[@]} -eq 0 ]; then
     debug "No arguments, using current directory: $ORIGINAL_DIR"
     # Change to project directory and use original working directory
     cd "$PROJECT_ROOT" || exit 1

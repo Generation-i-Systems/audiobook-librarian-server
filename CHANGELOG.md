@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- `import-bk`/`ibk --prefetch-status|--prefetch-show|--prefetch-clear` without a path used the current directory as a filter and showed nothing; they now cover the whole cache.
 - Test `BookImportServiceCopyFileTest` asserted plain text against the now ANSI-coloured copy progress line; it strips the colour codes first.
 
 ### Security
