@@ -99,6 +99,7 @@ See `docs/requirements/reading-progress-and-stats.md`.
     ```
 - All code (backend, frontend, API) expects and produces this format only.
 - Persisted `book_series.series_number` values remove ordinal zero-padding on every application save path (`"003"` becomes `"3"`), while valid values below one (such as `"0.5"`) and non-numeric text remain unchanged.
+- A book that contains several books of a series (box set, omnibus) has one series entry whose `number` lists them in canonical form: `"1-3"` (run), `"1,4"` (list) or `"1-3,5"` (both); the directory name carries the same list (`01-03 Title`). See `App\Support\SeriesNumbers`.
 - Legacy formats (string, key-value, separate objects) are not supported.
 - Migration: update any old data to this format.
 

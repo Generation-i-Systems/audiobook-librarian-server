@@ -197,9 +197,7 @@ class BookAjaxController extends Controller
         $finalSegment = [];
         if (!empty($validated['seriesNumber'])) {
             $seriesNum = trim($validated['seriesNumber']);
-            if (is_numeric($seriesNum)) {
-                $seriesNum = str_pad($seriesNum, 2, '0', STR_PAD_LEFT);
-            }
+            $seriesNum = \App\Support\SeriesNumbers::pathPrefix($seriesNum);
             $finalSegment[] = $seriesNum;
         }
         if (!empty($validated['title'])) {

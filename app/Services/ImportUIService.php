@@ -1078,6 +1078,9 @@ class ImportUIService implements ImportUIInterface
 
         $seriesNumber = $this->currentBook['series_number'] ?? null;
         $seriesSuffix = '';
+        if (\App\Support\SeriesNumbers::isMulti($seriesNumber)) {
+            $seriesSuffix = ' #' . \App\Support\SeriesNumbers::canonical($seriesNumber);
+        }
         $hasNumericSeries = is_int($seriesNumber) ||
             is_float($seriesNumber) ||
             (is_string($seriesNumber) && is_numeric($seriesNumber));

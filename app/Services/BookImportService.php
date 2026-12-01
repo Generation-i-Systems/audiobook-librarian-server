@@ -11,6 +11,7 @@ use App\Models\PendingDownloadBook;
 use App\Models\Publisher;
 use App\Models\Series;
 use App\Support\ConfirmedBookMetadata;
+use App\Support\SeriesNumbers;
 use App\Traits\HandlesLibraryJson;
 use App\Exceptions\MergeIntoParentException;
 use Illuminate\Support\Facades\DB;
@@ -1234,9 +1235,11 @@ class BookImportService
                 }
 
                 // Handle multi-book entries (e.g., books 2-3 combined)
-                if (!empty($metadata['multi_book_numbers'])) {
-                    $firstNumber = $metadata['multi_book_numbers'][0];
-                    $seriesToAttach[$series->id] = ['series_number' => $firstNumber];
+                if (empty($metadata['series_number']) && !empty($metadata['multi_book_numbers'])) {
+                    // Box set with no confirmed series number: keep every book it holds, not just the first.
+                    $seriesToAttach[$series->id] = [
+                        'series_number' => SeriesNumbers::format(array_map('strval', (array) $metadata['multi_book_numbers'])),
+                    ];
                 } else {
                     $seriesNumber = $metadata['series_number'] ?? 1;
                     $seriesToAttach[$series->id] = ['series_number' => $seriesNumber];
@@ -1843,6 +1846,12 @@ class BookImportService
     {
         if ($seriesNumber === null || $seriesNumber === '') {
             return '';
+        }
+
+        // A box set lists every book it holds: "01-03", "01,03,05", "01-03,05".
+        $included = SeriesNumbers::parse($seriesNumber);
+        if (count($included) > 1) {
+            return SeriesNumbers::format($included, fn (string $n): string => $this->formatSeriesNumberForTitlePrefix($n));
         }
 
         $value = is_string($seriesNumber) ? trim($seriesNumber) : (string) $seriesNumber;
@@ -4803,7 +4812,8 @@ class BookImportService
             $author = is_array($metadata['author']) ? ($metadata['author'][0] ?? '') : $metadata['author'];
             $author = trim((string) $author);
             $seriesName = trim((string) ($metadata['series'] ?? ''));
-            $seriesNumber = isset($metadata['series_number']) ? (float) $metadata['series_number'] : null;
+            $firstSeriesNumber = SeriesNumbers::first($metadata['series_number'] ?? null);
+            $seriesNumber = $firstSeriesNumber !== null ? (float) $firstSeriesNumber : null;
 
             if ($title !== '' && $author !== '') {
                 $existingBooks = Book::whereRaw('LOWER(title) = ?', [mb_strtolower($title)])
@@ -6364,7 +6374,7 @@ class BookImportService
             $metadata['series'] = $askInlineCallback('Series', (string) $currentSeries);
             if (!empty($metadata['series'])) {
                 $currentSeriesNumber = $metadata['series_number'] ?? $getFirstNonEmptyMetadataValueCallback($metadata, ['series_number', 'seriesNumber', 'series_num', 'seriesNum']) ?? '';
-                $metadata['series_number'] = $askInlineCallback('Series Number', (string) $currentSeriesNumber);
+                $metadata['series_number'] = SeriesNumbers::canonical($askInlineCallback('Series Number', (string) $currentSeriesNumber));
             } else {
                 unset($metadata['series']);
                 $metadata['series_number'] = '';
@@ -6578,7 +6588,7 @@ class BookImportService
                     );
                     break;
                 case '5':
-                    $metadata['series_number'] = $askInlineCallback('Series Number', (string) $currentSeriesNumber);
+                    $metadata['series_number'] = SeriesNumbers::canonical($askInlineCallback('Series Number', (string) $currentSeriesNumber));
                     break;
                 case '6':
                     $metadata['year'] = $askInlineCallback('Year', (string) $currentYear);
@@ -9554,6 +9564,48 @@ class BookImportService
     /**
      * Detect multi-book directory patterns like "Series [2-3]" or "Series [1-4]"
      */
+    /**
+     * A box set / omnibus that is imported as one book gets a series number listing every book it
+     * holds ("1-3"), taken from its folder/file name or title ("Omnibus- Books 1-3"). Runs before the
+     * review screen, so the user sees and can change it. A number the metadata already has is only
+     * widened when it lies inside the detected range; multi-number values are put in canonical form.
+     */
+    public function applyBoxSetNumbers(array $audiobook, array &$metadata): void
+    {
+        if (empty($metadata['series'])) {
+            return;
+        }
+
+        $existing = $metadata['series_number'] ?? null;
+        if (SeriesNumbers::isMulti($existing)) {
+            $metadata['series_number'] = SeriesNumbers::canonical($existing);
+
+            return;
+        }
+
+        $range = null;
+        foreach ([$audiobook['name'] ?? '', basename((string) ($audiobook['path'] ?? '')), $metadata['title'] ?? ''] as $text) {
+            if (is_string($text) && $text !== '') {
+                $range = SeriesNumbers::detectInText($text);
+                if ($range !== null) {
+                    break;
+                }
+            }
+        }
+        if ($range === null) {
+            return;
+        }
+
+        if ($existing !== null && $existing !== '') {
+            $current = SeriesNumbers::first($existing);
+            if ($current === null || !in_array($current, SeriesNumbers::parse($range), true)) {
+                return;
+            }
+        }
+
+        $metadata['series_number'] = $range;
+    }
+
     public function detectMultiBookPattern(string $title): ?array
     {
         $patterns = [
@@ -11314,11 +11366,13 @@ class BookImportService
                 );
                 $aiMetadata['series'] = $cleanedSeriesName;
                 $aiMetadata['multi_book_numbers'] = $multiBookInfo['numbers'];
+                $aiMetadata['series_number'] = SeriesNumbers::format(array_map('strval', $multiBookInfo['numbers']));
                 $aiMetadata['title'] = $cleanedSeriesName;
             }
         } else {
             $extractSeriesNumberFromTitleCallback($aiMetadata);
         }
+        $this->applyBoxSetNumbers($audiobook, $aiMetadata);
 
         // Clean series name from title after series number extraction
         if (!empty($aiMetadata['title']) && !empty($aiMetadata['series'])) {
