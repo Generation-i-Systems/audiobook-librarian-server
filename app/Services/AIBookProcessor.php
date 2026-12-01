@@ -1009,7 +1009,7 @@ class AIBookProcessor
         }
 
         try {
-            $fileInfo = $this->withHandlerIsolation(fn () => (new \getID3())->analyze($filePath));
+            $fileInfo = $this->withHandlerIsolation(fn () => \App\Support\BoundedGetId3::make()->analyze($filePath));
 
             $tags = [];
 

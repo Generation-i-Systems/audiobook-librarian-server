@@ -114,6 +114,35 @@ class BookImportService
     /** @var array<string, array> */
     protected array $preloadedLookups = [];
 
+    /**
+     * Tag metadata per set of audio files, for this process. Reading tags can scan a whole large
+     * .m4b (moov atom at the end) over a network mount, so each book's files are read at most once.
+     *
+     * @var array<string, array>
+     */
+    protected array $tagMetadataMemo = [];
+
+    private function tagMemoKey(array $audiobook): string
+    {
+        return sha1(implode("\n", array_slice($audiobook['files'] ?? [], 0, 3)));
+    }
+
+    /**
+     * Seed tag metadata already extracted elsewhere (the prefetch worker) so the files are not read again.
+     */
+    public function primeTagMetadata(array $audiobook, array $tagMetadata): void
+    {
+        $this->tagMetadataMemo[$this->tagMemoKey($audiobook)] = $tagMetadata;
+    }
+
+    /**
+     * Tag metadata already extracted or primed for this audiobook, or null.
+     */
+    public function tagMetadataFor(array $audiobook): ?array
+    {
+        return $this->tagMetadataMemo[$this->tagMemoKey($audiobook)] ?? null;
+    }
+
     public function setOnCopyStartCallback(?callable $callback): void
     {
         $this->onCopyStartCallback = $callback;
@@ -5203,6 +5232,11 @@ class BookImportService
             return [];
         }
 
+        $memoKey = $this->tagMemoKey($audiobook);
+        if (isset($this->tagMetadataMemo[$memoKey])) {
+            return $this->tagMetadataMemo[$memoKey];
+        }
+
         $fileTags = [];
         foreach (array_slice($audiobook['files'], 0, 3) as $filePath) {
             $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
@@ -5216,7 +5250,7 @@ class BookImportService
             }
         }
 
-        return $this->extractMetadataFromFileTags($fileTags);
+        return $this->tagMetadataMemo[$memoKey] = $this->extractMetadataFromFileTags($fileTags);
     }
 
     /**
@@ -7869,7 +7903,7 @@ class BookImportService
         }
 
         try {
-            $fileInfo = (new \getID3())->analyze($filePath);
+            $fileInfo = \App\Support\BoundedGetId3::make()->analyze($filePath);
         } catch (\Exception $e) {
             return null;
         }
@@ -7889,7 +7923,7 @@ class BookImportService
         }
 
         try {
-            $getID3 = new \getID3();
+            $getID3 = \App\Support\BoundedGetId3::make();
             $fileInfo = $getID3->analyze($filePath);
 
             $tags = [];

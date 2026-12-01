@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Import: reading file tags from a large `.m4b` took 7-12 s (about a minute on a slow mount) and was repeated several times per book. getID3's QuickTime module sizes its atom buffer at 25% of PHP's `memory_limit`, so with a large limit it read the entire `mdat` (all the audio) into memory. It is now capped (`App\Support\BoundedGetId3`, used by tag, duration and cover reads in the import path): a 1.2 GB file reads 30 MB in 0.2 s with identical tags, cover, duration and chapters. Tag metadata is also read once per book per process, and the prefetch worker stores its tags (new nullable `import_lookup_cache.context` column) so a prefetched book is not read again before review.
 - `import-bk`/`ibk --prefetch-status|--prefetch-show|--prefetch-clear` without a path used the current directory as a filter and showed nothing; they now cover the whole cache.
 - Test `BookImportServiceCopyFileTest` asserted plain text against the now ANSI-coloured copy progress line; it strips the colour codes first.
 
