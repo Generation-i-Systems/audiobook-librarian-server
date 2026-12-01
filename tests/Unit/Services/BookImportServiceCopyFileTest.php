@@ -106,8 +106,9 @@ class BookImportServiceCopyFileTest extends TestCase
         $method->setAccessible(true);
 
         $messages = [];
+        // The importer colours these lines with ANSI codes; the wording is what is under test.
         $callback = $method->invoke($this->service, 'Death Masks.m4b', function (string $msg) use (&$messages) {
-            $messages[] = $msg;
+            $messages[] = (string) preg_replace('/\e\[[0-9;]*m/', '', $msg);
         });
 
         $this->assertIsCallable($callback);

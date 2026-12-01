@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Test `BookImportServiceCopyFileTest` asserted plain text against the now ANSI-coloured copy progress line; it strips the colour codes first.
+
 ### Security
 
 - Symfony 7.4.23 (console, filesystem, finder, http-foundation, http-kernel, routing, translation, yaml) and contracts 3.8 for the 2026-11-04 advisories: CVE-2026-118514 (HEAD requests bypassing method rules), CVE-2026-118516 (host placeholders bypassing path rules), trusted-proxy and forwarded-header host issues, a filesystem path escape and slow YAML parsing.
