@@ -208,6 +208,45 @@ class EventSyncTest extends TestCase
             ->assertJsonCount(0, 'remoteEvents');
     }
 
+    public function testSyncReturnsOwnDeviceEventsWhenRestoring(): void
+    {
+        $user = User::factory()->create(['role' => 'library-user']);
+        $book = Book::factory()->create();
+        $this->actingAs($user, 'api');
+
+        ListeningEvent::create([
+            'id' => 'own-history-1',
+            'user_id' => $user->id,
+            'book_id' => $book->id,
+            'event_type' => 'SESSION_END',
+            'timestamp_ms' => 1707945600000,
+            'position_ms' => 5000000,
+            'device_id' => 'requesting-device',
+            'timezone' => 'UTC',
+            'sync_status' => 'SYNCED',
+            'created_at' => 1707945600000,
+            'synced_at' => 1707945605000,
+        ]);
+
+        $headers = ['X-Device-ID' => 'requesting-device', 'X-Acting-As-Test' => 'true'];
+
+        $this->postJson('/api/v1/sync/events', ['events' => [], 'lastSyncTimestamp' => 0], $headers)
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'remoteEvents')
+            ->assertJsonPath('includesOwnDevice', false);
+
+        $this->postJson('/api/v1/sync/events', [
+            'events' => [],
+            'lastSyncTimestamp' => 0,
+            'includeOwnDevice' => true,
+        ], $headers)
+            ->assertStatus(200)
+            ->assertJsonPath('includesOwnDevice', true)
+            ->assertJsonCount(1, 'remoteEvents')
+            ->assertJsonPath('remoteEvents.0.id', 'own-history-1')
+            ->assertJsonPath('remoteEvents.0.deviceId', 'requesting-device');
+    }
+
     public function testSyncAlwaysReturnsNextSyncAfter(): void
     {
         $user = User::factory()->create(['role' => 'library-user']);

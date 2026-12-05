@@ -60,6 +60,7 @@ class EventController extends Controller
             'events.*.migrationSourceId' => 'nullable|string|max:255',
             'lastSyncTimestamp'          => 'required|integer|min:0',
             'syncAfter'                  => 'nullable|integer|min:0',
+            'includeOwnDevice'           => 'nullable|boolean',
         ]);
 
         $receivedCount   = 0;
@@ -136,7 +137,9 @@ class EventController extends Controller
 
             $remoteQuery = ListeningEvent::where('user_id', $user->id)
                 ->where('synced_at', '>=', $syncAfter)
-                ->where('device_id', '!=', $deviceId)
+                // A device restoring its history after a data clear or reinstall keeps its device
+                // id, so it asks for its own events too.
+                ->when(empty($validated['includeOwnDevice']), fn ($query) => $query->where('device_id', '!=', $deviceId))
                 // Server-synthesized events (orphaned-session closers) are not from another
                 // device; sending them made single-device users see the remote/local dialog.
                 ->where('device_id', '!=', ListeningEvent::SERVER_SYNTHESIZED_DEVICE_ID)
@@ -232,6 +235,8 @@ class EventController extends Controller
                 'serverTimestamp' => $serverTimestamp,
                 'hasMore'         => $hasMore,
                 'nextSyncAfter'   => $nextSyncAfter,
+                // Tells a restoring client this server honoured includeOwnDevice; older servers omit it.
+                'includesOwnDevice' => ! empty($validated['includeOwnDevice']),
                 'badgesEarned'    => $badgesEarned,
                 'notifications'   => $this->notificationSummary($user->id),
                 'messages'        => app(\App\Services\MessageHistoryService::class)->summary($user->id),
