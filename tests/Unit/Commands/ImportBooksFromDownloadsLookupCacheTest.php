@@ -87,6 +87,17 @@ class ImportBooksFromDownloadsLookupCacheTest extends TestCase
         );
     }
 
+    public function testPrefetchStatusAndShowHandleAuthorGivenAsAnArray(): void
+    {
+        $this->seedEntry('Book One', ['title' => 'Array Author Book', 'author' => ['Ann Author', 'Bob Writer'], 'confidence' => 85]);
+
+        \Illuminate\Support\Facades\Artisan::call('book:import', ['--prefetch-status' => true]);
+        $this->assertStringContainsString('Array Author Book - Ann Author, Bob Writer (conf 85)', \Illuminate\Support\Facades\Artisan::output());
+
+        \Illuminate\Support\Facades\Artisan::call('book:import', ['path' => [$this->root . '/Book One'], '--prefetch-show' => true]);
+        $this->assertStringContainsString('Ann Author, Bob Writer', \Illuminate\Support\Facades\Artisan::output());
+    }
+
     public function testPrefetchStatusSaysSoWhenTheQueueIsEmpty(): void
     {
         $this->artisan('book:import', ['--prefetch-status' => true])

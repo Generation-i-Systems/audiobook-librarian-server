@@ -1020,7 +1020,7 @@ class ImportBooksFromDownloads extends Command
             $detail = $entry->message ?? '';
             if ($entry->status === ImportLookupCacheService::STATUS_COMPLETE) {
                 $result = $cache->decode($entry) ?? [];
-                $authors = is_array($result['authors'] ?? null) ? implode(', ', $result['authors']) : (string) ($result['author'] ?? '');
+                $authors = $this->cachedAuthorsLabel($result);
                 $detail = trim(($result['title'] ?? '?') . ($authors !== '' ? ' - ' . $authors : '')
                     . (isset($result['confidence']) ? ' (conf ' . $result['confidence'] . ')' : ''));
             }
@@ -1094,7 +1094,7 @@ class ImportBooksFromDownloads extends Command
                 $this->lookupCacheStateLabel($entry, $valid),
                 (string) $entry->updated_at,
                 (string) ($result['title'] ?? ''),
-                is_array($result['authors'] ?? null) ? implode(', ', $result['authors']) : (string) ($result['author'] ?? ''),
+                $this->cachedAuthorsLabel($result),
                 (string) ($result['confidence'] ?? ''),
             ];
             if ($this->output->isVerbose()) {
@@ -1108,6 +1108,20 @@ class ImportBooksFromDownloads extends Command
         $this->table($headers, $rows);
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Author(s) of a cached lookup result for display; `authors` or `author` may be a string or a list.
+     */
+    protected function cachedAuthorsLabel(array $result): string
+    {
+        $value = $result['authors'] ?? $result['author'] ?? '';
+        $names = array_map(
+            static fn ($name): string => is_scalar($name) ? trim((string) $name) : '',
+            is_array($value) ? array_values($value) : [$value]
+        );
+
+        return implode(', ', array_filter($names, static fn (string $name): bool => $name !== ''));
     }
 
     protected function lookupCacheStateLabel(\App\Models\Imports\ImportLookupCacheEntry $entry, bool $valid): string
