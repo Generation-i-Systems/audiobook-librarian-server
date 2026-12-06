@@ -362,3 +362,17 @@ php artisan test tests/Path/To/Module/
   When asked to "commit" with many unrelated changes pending, split them into several commits rather than one.
 - Leave stray scratch files (plan dumps, previews, `tmp/` output) out of commits
 - **MUST** prompt the user to commit and push if more than 10 files have been locally modified at the end of a response
+
+## Shortcuts
+
+### . (dot)
+When user types ".":
+```
+Continue with your plan.
+```
+
+### send
+When user types "send":
+```
+Commit changes made in this chat in as many commits as needed to be small and testable units of work.
+```
