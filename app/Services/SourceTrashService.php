@@ -64,13 +64,12 @@ class SourceTrashService
     {
         $this->ensureParentDirectory(dirname($destination));
 
-        if (@rename($source, $destination)) {
+        if ($this->renamePath($source, $destination)) {
             return true;
         }
 
         try {
-            File::makeDirectory($destination, 0775, true);
-            File::copyDirectory($source, $destination);
+            $this->streamCopyDirectory($source, $destination);
             File::deleteDirectory($source);
             return true;
         } catch (\Exception $e) {
@@ -87,12 +86,12 @@ class SourceTrashService
     {
         $this->ensureParentDirectory(dirname($destination));
 
-        if (@rename($source, $destination)) {
+        if ($this->renamePath($source, $destination)) {
             return true;
         }
 
         try {
-            File::copy($source, $destination);
+            $this->streamCopyFile($source, $destination);
             File::delete($source);
             return true;
         } catch (\Exception $e) {
@@ -102,6 +101,57 @@ class SourceTrashService
                 'error' => $e->getMessage(),
             ]);
             return false;
+        }
+    }
+
+    protected function renamePath(string $source, string $destination): bool
+    {
+        return @rename($source, $destination);
+    }
+
+    /**
+     * Copy with user-space chunked streams. PHP's native copy() uses copy_file_range(2), which hangs
+     * on NFSv4.2 cross-mount server-side copies of large files (see UNTESTABLE_REGRESSIONS.md).
+     */
+    protected function streamCopyFile(string $source, string $destination): void
+    {
+        $in = @fopen($source, 'rb');
+        if ($in === false) {
+            throw new \RuntimeException("Unable to open source for reading: {$source}");
+        }
+        $out = @fopen($destination, 'wb');
+        if ($out === false) {
+            fclose($in);
+            throw new \RuntimeException("Unable to open destination for writing: {$destination}");
+        }
+
+        try {
+            while (!feof($in)) {
+                $buffer = fread($in, 2 * 1024 * 1024);
+                if ($buffer === false) {
+                    throw new \RuntimeException("Failed reading: {$source}");
+                }
+                if ($buffer !== '' && fwrite($out, $buffer) === false) {
+                    throw new \RuntimeException("Failed writing: {$destination}");
+                }
+            }
+        } finally {
+            fclose($in);
+            fclose($out);
+        }
+    }
+
+    protected function streamCopyDirectory(string $source, string $destination): void
+    {
+        File::makeDirectory($destination, 0775, true, true);
+
+        foreach (new \FilesystemIterator($source, \FilesystemIterator::SKIP_DOTS) as $item) {
+            $target = $destination . '/' . $item->getFilename();
+            if ($item->isDir() && !$item->isLink()) {
+                $this->streamCopyDirectory($item->getPathname(), $target);
+            } else {
+                $this->streamCopyFile($item->getPathname(), $target);
+            }
         }
     }
 

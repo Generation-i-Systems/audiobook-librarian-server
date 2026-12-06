@@ -126,6 +126,10 @@ These features require real directory trees and file contents on disk.
   For large audio files (multi-hundred MB), the Linux kernel delegates SSC to `handle_async_copy()` which hangs
   waiting for completion notifications (`CB_OFFLOAD`), freezing the import indefinitely. Automated tests on local
   temporary filesystems cannot reproduce NFS SSC async copy deadlocks. Verify manually on real NFS cross-mount paths.
+  `SourceTrashService` (source cleanup / "Delete source" after a duplicate conflict) has the same hazard: its
+  cross-filesystem rename fallback now uses chunked stream copy too (previously `File::copy`/`copyDirectory` hung the
+  import after "Removing source directory"). Verify by deleting a duplicate source on `/media/lyra_data` with the
+  trash disk on another mount.
 
 ---
 
