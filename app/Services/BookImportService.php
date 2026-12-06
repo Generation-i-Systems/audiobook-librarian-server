@@ -5834,7 +5834,12 @@ class BookImportService
         try {
             $directoryIterator = new \RecursiveDirectoryIterator($path, $directoryFlags);
 
-            return new \RecursiveIteratorIterator($directoryIterator, $iteratorMode);
+            // CATCH_GET_CHILD: an unreadable subdirectory is skipped rather than aborting the whole scan.
+            return new \RecursiveIteratorIterator(
+                $directoryIterator,
+                $iteratorMode,
+                \RecursiveIteratorIterator::CATCH_GET_CHILD
+            );
         } catch (\UnexpectedValueException $e) {
             Log::warning('Failed to iterate directory', [
                 'path' => $path,

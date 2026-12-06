@@ -771,6 +771,10 @@ the prefetch should always be optional. and an attempt should be made to avoid d
 
 add support for importing books like box sets that contain multiple books, the best approach is probably to create multiple series values for the book and to allow that on the file path listing the book numbers included
 
+## 2026-12-01: Unreadable subdirectory crash
+
+Import crashed with UnexpectedValueException (Permission denied) in processAudiobookDirectory for /media/lyra_data/download/software/Atari ST TOSEC & GamebaseST/GBST v3.1d.
+
 ## 2026-12-01: prefetch-status Array to string
 
 `ibk --prefetch-status` crashed with ErrorException "Array to string conversion" at ImportBooksFromDownloads.php:1023 after listing the first entries.
