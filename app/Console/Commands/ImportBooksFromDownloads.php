@@ -533,6 +533,8 @@ class ImportBooksFromDownloads extends Command
             // Initialize persistent cache system
             $this->initializeCache();
 
+            $this->registerPendingDownloadJson();
+
             $repairDate = trim((string) $this->option('repair-title-mismatch-date'));
             if ($repairDate !== '' && ! $this->hasExpectedRepairTargetCount($repairDate)) {
                 return Command::FAILURE;
@@ -666,6 +668,8 @@ class ImportBooksFromDownloads extends Command
                 }
                 $this->processBackgroundTasks();
             }
+
+            $this->fileConfiguredEbooks();
 
             // Show summary
             $this->displaySummary();
@@ -1144,6 +1148,48 @@ class ImportBooksFromDownloads extends Command
         }
 
         return $data;
+    }
+
+    /**
+     * Register pending-download JSON files from the configured directory so this run can match them.
+     */
+    protected function registerPendingDownloadJson(): void
+    {
+        $directory = (string) config('import.abb_json_path');
+        if ($directory === '' || $this->option('dry-run')) {
+            return;
+        }
+        try {
+            $result = app(\App\Services\AbbImportJsonService::class)->registerDirectory($directory);
+            if ($result['registered'] > 0) {
+                $this->uiService->logMessage("📥 Registered {$result['registered']} pending download file(s) from {$directory}");
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Pending download JSON registration failed', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * File ebooks from the configured directory next to their audiobooks (confident matches only).
+     */
+    protected function fileConfiguredEbooks(): void
+    {
+        $source = (string) config('import.ebooks_path');
+        $library = (string) (config('filesystems.disks.books.root') ?? config('app.book_root'));
+        if ($source === '' || $library === '') {
+            return;
+        }
+        try {
+            $report = app(\App\Services\EbookImportService::class)
+                ->importDirectory($source, $library, (bool) $this->option('dry-run'));
+            foreach ($report as $row) {
+                if (in_array($row['status'], ['moved', 'preview'], true)) {
+                    $this->uiService->logMessage('📚 Ebook ' . $row['status'] . ': ' . basename($row['file']) . ' -> ' . $row['target']);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Ebook filing failed', ['error' => $e->getMessage()]);
+        }
     }
 
     private function outputFinalSummary(): void
