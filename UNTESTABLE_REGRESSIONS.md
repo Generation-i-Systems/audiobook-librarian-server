@@ -54,7 +54,7 @@ without notice and are never present in the test environment.
 ## 3. Real Audio File Processing
 
 - **Book audio duration refresh** (`BookAudioDurationRefresh`, admin saves and `book --update-length`) — tests use mocked durations and temporary files. Real codec support, large-library scan latency, mount availability and file changes during a scan require real audiobook and deployment checks; fingerprints use paths, sizes and modification times, not file contents.
-
+- **`books:rescan-files`** (`app/Console/Commands/RescanBookFiles.php`, `app/Services/BookFileRescan/`) — tests mock `BookAudioDurationRefresh`, `ChapterDetectionService`, `AudioFileAnalyzer` and `AIBookProcessor::extractFileTags`, and use tiny fake files, so they prove selection, skip flags, dry-run, stale-chapter clearing, per-file chapter generation, cover ledger/decisions and exit codes only. Real ffprobe/getID3 results, embedded-picture extraction across containers, the zero-run threshold on real incomplete torrents (3 consecutive zero 256 KiB blocks), run time over NFS (the scan reads every audio byte; `--all` on the whole library is very slow, use `--skip-verify` to avoid that) and the `--review-covers --open` image viewer (`xdg-open`) need a real-library check. Use `--dry-run` on a few books first.
 No test fixture can substitute for a real binary audio file when the feature reads codec
 metadata or shell-invokes `ffprobe`.
 
