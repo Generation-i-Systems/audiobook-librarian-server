@@ -1,0 +1,17 @@
+# Queue worker for the Proxmox container (managed by librarian-update).
+[Unit]
+Description=Audiobook Librarian queue worker
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/librarian/current
+ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -786,3 +786,7 @@ Build the Wrapped-style year in review: month with the most listening time, mont
 ## 2026-12-11: add user tag filters and notes
 
 Update the add user screen to support setting tag filters while creating and to have a notes section for the user that is visible to admins.
+
+## 2026-12-11: proxmox container install
+
+The server can already deploy to docker. Follow the inkyard project's Proxmox implementation to add Proxmox support with a community-scripts-style script: install the server as a new container on the pve host (books.saturn.generation-i.com) that can be updated like public-script containers from a release, a tag or a branch, and that will cluster with the local server. Decision: for now use the local database and the host NFS mounts for books; application-layer sync comes later.

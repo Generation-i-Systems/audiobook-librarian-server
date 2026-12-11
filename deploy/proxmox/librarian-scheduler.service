@@ -1,0 +1,17 @@
+# Laravel scheduler for the Proxmox container (managed by librarian-update; off unless ENABLE_SCHEDULER=1).
+[Unit]
+Description=Audiobook Librarian scheduler
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/librarian/current
+ExecStart=/usr/bin/php artisan schedule:work
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

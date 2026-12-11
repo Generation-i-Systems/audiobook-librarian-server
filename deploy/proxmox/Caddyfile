@@ -1,0 +1,27 @@
+# Caddy inside the Proxmox container (managed by librarian-update): serves the Laravel app through php-fpm.
+# TLS is terminated by the reverse proxy in front of the container, which this trusts for client addresses.
+{
+	auto_https off
+	servers {
+		trusted_proxies static 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+	}
+}
+
+:80 {
+	root * /opt/librarian/current/public
+	encode zstd gzip
+	request_body {
+		max_size 512MB
+	}
+
+	@hidden {
+		path */.*
+		not path /.well-known/*
+	}
+	respond @hidden 404
+
+	php_fastcgi unix/@PHP_SOCKET@ {
+		read_timeout 300s
+	}
+	file_server
+}

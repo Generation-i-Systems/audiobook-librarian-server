@@ -547,6 +547,15 @@ about whether the image actually builds, boots, serves traffic, or persists data
   timeline falls back to "Added to library" from `books.created_at`; archived history is not read back. Author,
   narrator, series and genre links are pivot tables with no audit, so those changes never appear.
 
+- **Proxmox container install and updater** (`deploy/proxmox/librarian-ct.sh`, `librarian-update`, `Caddyfile`,
+  `librarian-*.service`) — `librarian-update-test.sh` covers channel resolution and option parsing only. Not
+  provable locally: that `pct`/`pveam`/idmap commands work on the Proxmox version, that the unprivileged
+  container can write the NFS books (gid 29/uid 33 pass-through), the apt package set on Debian 13, the
+  composer/npm build inside the container, `migrate:status --pending` output detection, mysqldump/migrate
+  against the shared live database, Caddy's `php_fastcgi` handling of `X-Forwarded-Proto` behind the proxy, and
+  the health-check rollback. Verify on the host with `librarian-ct.sh -n create`, then a real create, `update
+  --check`, `update --release`, and `update --rollback`.
+
 ---
 
 ## Adding New Items

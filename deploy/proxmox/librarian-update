@@ -1,0 +1,458 @@
+#!/usr/bin/env bash
+# Updates Audiobook Librarian inside its Proxmox container (also installed there as `update`).
+#
+#   librarian-update                   follow the remembered channel (default: branch main)
+#   librarian-update --branch NAME     follow a branch
+#   librarian-update --tag NAME        deploy one tag
+#   librarian-update --release [TAG]   deploy the newest vMAJOR.MINOR.PATCH tag, or the named release tag
+#   librarian-update --check           report whether an update is available
+#   librarian-update --status          show what is deployed
+#   librarian-update --rollback        switch back to the previous build (the database is not rolled back)
+#   librarian-update --force           rebuild even if that commit is already deployed
+#   librarian-update --no-migrate      skip database migrations for this run
+#   librarian-update -n, --dry-run     show what would happen without changing anything
+#   librarian-update -v, --verbose     more detail (repeat, or --verbose=N, for more)
+#   librarian-update -h, --help        this help
+#
+# Each build is staged in /opt/librarian/releases/<id> and /opt/librarian/current points at the live one.
+# The database is shared with other servers, so migrations only run forward and a mysqldump is taken first when
+# migrations are pending. A build that fails its health check is swapped back to the previous one.
+
+set -euo pipefail
+
+BASE="${LIBRARIAN_BASE:-/opt/librarian}"
+SRC="${LIBRARIAN_SRC:-$BASE/src}"
+RELEASES="$BASE/releases"
+CURRENT="$BASE/current"
+CONF="${LIBRARIAN_UPDATE_CONF:-/etc/librarian/update.conf}"
+ENV_FILE="${LIBRARIAN_ENV_FILE:-/etc/librarian/librarian.env}"
+DATA_DIR="${LIBRARIAN_DATA_DIR:-/var/lib/librarian}"
+BACKUPS="${LIBRARIAN_BACKUPS:-/var/backups/librarian}"
+WEB_USER=www-data
+KEEP_RELEASES=3
+KEEP_BACKUPS=5
+SELF_PATH="deploy/proxmox/librarian-update"
+RELEASE_TAG_PATTERN='^v[0-9]+(\.[0-9]+)*$'
+
+DRY_RUN=0
+VERBOSE=0
+
+die() {
+  echo "librarian-update: $*" >&2
+  exit 1
+}
+
+log() {
+  echo "==> $*"
+}
+
+vlog() {
+  if ((VERBOSE >= 1)); then
+    echo "    $*"
+  fi
+}
+
+run() {
+  if ((DRY_RUN)); then
+    echo "[dry-run] $*"
+    return 0
+  fi
+  vlog "$*"
+  "$@"
+}
+
+usage() {
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+latest_release_tag() {
+  git -C "$SRC" tag --list 'v[0-9]*' --sort=-v:refname | grep -E -m1 "$RELEASE_TAG_PATTERN" ||
+    die "no release tags (vMAJOR.MINOR.PATCH) found in the repository"
+}
+
+# Sets COMMIT and LABEL for REF_KIND/REF_NAME.
+resolve_ref() {
+  local name="$REF_NAME"
+  case "$REF_KIND" in
+    branch)
+      COMMIT="$(git -C "$SRC" rev-parse --verify --quiet "refs/remotes/origin/$name^{commit}")" ||
+        die "branch '$name' not found on origin"
+      LABEL="branch $name"
+      ;;
+    tag)
+      COMMIT="$(git -C "$SRC" rev-parse --verify --quiet "refs/tags/$name^{commit}")" ||
+        die "tag '$name' not found on origin"
+      LABEL="tag $name"
+      ;;
+    release)
+      [[ "$name" == latest ]] && name="$(latest_release_tag)"
+      COMMIT="$(git -C "$SRC" rev-parse --verify --quiet "refs/tags/$name^{commit}")" ||
+        die "release '$name' not found on origin"
+      LABEL="release $name"
+      ;;
+    *) die "unknown channel '$REF_KIND'" ;;
+  esac
+}
+
+parse_args() {
+  ACTION=update
+  FORCE=0
+  SKIP_MIGRATE=0
+  while (($#)); do
+    case "$1" in
+      --branch) REF_KIND=branch; REF_NAME="${2:?--branch needs a name}"; shift 2 ;;
+      --tag) REF_KIND=tag; REF_NAME="${2:?--tag needs a name}"; shift 2 ;;
+      --release)
+        REF_KIND=release
+        if [[ -n "${2:-}" && "${2:-}" != -* ]]; then
+          REF_NAME="$2"
+          shift 2
+        else
+          REF_NAME=latest
+          shift
+        fi
+        ;;
+      --check) ACTION=check; shift ;;
+      --status) ACTION=status; shift ;;
+      --rollback) ACTION=rollback; shift ;;
+      --force) FORCE=1; shift ;;
+      --no-migrate) SKIP_MIGRATE=1; shift ;;
+      -n | --dry-run) DRY_RUN=1; shift ;;
+      -v | --verbose) VERBOSE=$((VERBOSE + 1)); shift ;;
+      -vv) VERBOSE=$((VERBOSE + 2)); shift ;;
+      -vvv) VERBOSE=$((VERBOSE + 3)); shift ;;
+      --verbose=*) VERBOSE="${1#--verbose=}"; shift ;;
+      -h | --help) usage; exit 0 ;;
+      *) usage >&2; die "unknown option '$1'" ;;
+    esac
+  done
+  [[ "$VERBOSE" =~ ^[0-9]+$ ]] || die "--verbose needs a number"
+  if ((VERBOSE >= 2)); then
+    set -x
+  fi
+}
+
+load_config() {
+  REF_KIND=branch
+  REF_NAME=main
+  ENABLE_QUEUE=1
+  ENABLE_SCHEDULER=0
+  # shellcheck disable=SC1090
+  [[ -f "$CONF" ]] && . "$CONF"
+  return 0
+}
+
+save_config() {
+  ((DRY_RUN)) && return 0
+  install -d "$(dirname "$CONF")"
+  printf 'REF_KIND=%s\nREF_NAME=%s\nENABLE_QUEUE=%s\nENABLE_SCHEDULER=%s\n' \
+    "$REF_KIND" "$REF_NAME" "$ENABLE_QUEUE" "$ENABLE_SCHEDULER" >"$CONF"
+}
+
+env_value() {
+  sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | tail -1 | sed -e "s/^['\"]//" -e "s/['\"]$//"
+}
+
+deployed_commit() {
+  if [[ -f "$CURRENT/VERSION" ]]; then
+    sed -n 's/^commit=//p' "$CURRENT/VERSION"
+  fi
+}
+
+php_fpm_service() {
+  systemctl list-unit-files --no-legend 'php*-fpm.service' | awk 'NR==1 {print $1}'
+}
+
+php_socket() {
+  local service version
+  service="$(php_fpm_service)"
+  version="${service#php}"
+  echo "/run/php/php${version%-fpm.service}-fpm.sock"
+}
+
+artisan() {
+  (cd "$1" && shift && runuser -u "$WEB_USER" -- php artisan "$@")
+}
+
+fetch_origin() {
+  log "Fetching origin"
+  git -C "$SRC" fetch --quiet --prune --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
+}
+
+# Installs the updater that belongs to COMMIT and re-runs itself when it changed.
+refresh_updater() {
+  local self tmp
+  self="$(readlink -f "$0")"
+  tmp="$(mktemp)"
+  if [[ -z "${LIBRARIAN_UPDATE_REEXEC:-}" ]] && git -C "$SRC" show "$COMMIT:$SELF_PATH" >"$tmp" 2>/dev/null &&
+    ! cmp -s "$tmp" "$self"; then
+    log "Updating the updater"
+    if ((DRY_RUN)); then
+      echo "[dry-run] install the updater from ${COMMIT:0:10}"
+    else
+      install -m 755 "$tmp" "$self"
+      rm -f "$tmp"
+      LIBRARIAN_UPDATE_REEXEC=1 exec "$self" "${ORIGINAL_ARGS[@]}"
+    fi
+  fi
+  rm -f "$tmp"
+}
+
+# Installs the units and Caddyfile that belong to the checked-out COMMIT.
+install_managed_files() {
+  local dir="$1/deploy/proxmox" socket
+  socket="$(php_socket)"
+  run install -m 644 "$dir/librarian-queue.service" /etc/systemd/system/librarian-queue.service
+  run install -m 644 "$dir/librarian-scheduler.service" /etc/systemd/system/librarian-scheduler.service
+  local conf_d
+  for conf_d in /etc/php/*/fpm/conf.d /etc/php/*/cli/conf.d; do
+    [[ -d "$conf_d" ]] && run install -m 644 "$dir/php.ini" "$conf_d/99-librarian.ini"
+  done
+  run install -d /etc/caddy
+  if ((DRY_RUN)); then
+    echo "[dry-run] install the Caddyfile with php socket $socket"
+  else
+    sed "s|@PHP_SOCKET@|$socket|g" "$dir/Caddyfile" >/etc/caddy/Caddyfile
+  fi
+  run systemctl daemon-reload
+}
+
+prepare_data_dir() {
+  run install -d -o "$WEB_USER" -g "$WEB_USER" \
+    "$DATA_DIR/storage" "$DATA_DIR/storage/app" "$DATA_DIR/storage/framework" \
+    "$DATA_DIR/storage/framework/cache" "$DATA_DIR/storage/framework/sessions" \
+    "$DATA_DIR/storage/framework/views" "$DATA_DIR/storage/logs"
+}
+
+checkout_release() {
+  local dir="$1"
+  log "Checking out ${COMMIT:0:10} ($LABEL)"
+  run install -d "$dir"
+  if ((DRY_RUN)); then
+    echo "[dry-run] git archive $COMMIT into $dir"
+  else
+    git -C "$SRC" archive "$COMMIT" | tar -x -C "$dir"
+  fi
+  run rm -rf "$dir/storage"
+  run ln -s "$DATA_DIR/storage" "$dir/storage"
+  run ln -s "$ENV_FILE" "$dir/.env"
+  run install -d -o "$WEB_USER" -g "$WEB_USER" "$dir/bootstrap/cache"
+}
+
+build_release() {
+  local dir="$1"
+  log "Installing PHP dependencies"
+  if ((DRY_RUN)); then
+    echo "[dry-run] composer install --no-dev in $dir"
+    echo "[dry-run] npm ci && npm run build in $dir"
+    return 0
+  fi
+  (cd "$dir" && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --no-interaction --optimize-autoloader --quiet)
+  log "Building the frontend assets"
+  (
+    cd "$dir"
+    npm ci --no-audit --no-fund --silent --cache "$BASE/npm-cache"
+    npm run build --silent
+    rm -rf node_modules
+  )
+}
+
+check_database() {
+  if ((DRY_RUN)); then
+    echo "[dry-run] check the database connection"
+    return 0
+  fi
+  if ! artisan "$1" db:show --json >/dev/null 2>&1; then
+    die "the database in $ENV_FILE is not reachable; fix DB_HOST/DB_USERNAME/DB_PASSWORD (or use --no-migrate)"
+  fi
+}
+
+migrations_pending() {
+  artisan "$1" migrate:status --pending --no-interaction 2>/dev/null | grep -q 'Pending'
+}
+
+backup_database() {
+  local file host port name user
+  host="$(env_value DB_HOST)"
+  port="$(env_value DB_PORT)"
+  name="$(env_value DB_DATABASE)"
+  user="$(env_value DB_USERNAME)"
+  install -d -m 700 "$BACKUPS"
+  file="$BACKUPS/db-$name-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  log "Backing up database $name to $file"
+  MYSQL_PWD="$(env_value DB_PASSWORD)" mysqldump --single-transaction --skip-lock-tables --no-tablespaces \
+    -h "$host" -P "${port:-3306}" -u "$user" "$name" | gzip >"$file"
+  printf '%s\n' "$BACKUPS"/db-*.sql.gz | sort -r | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+}
+
+migrate_database() {
+  local dir="$1"
+  if ((SKIP_MIGRATE)); then
+    log "Skipping migrations (--no-migrate)"
+    return 0
+  fi
+  check_database "$dir"
+  if ((DRY_RUN)); then
+    echo "[dry-run] back up the database and run migrate --force if migrations are pending"
+    return 0
+  fi
+  if migrations_pending "$dir"; then
+    backup_database
+    log "Running migrations (forward only)"
+    artisan "$dir" migrate --force --no-interaction
+  else
+    log "No pending migrations"
+  fi
+}
+
+cache_release() {
+  local dir="$1"
+  log "Caching configuration"
+  if ((DRY_RUN)); then
+    echo "[dry-run] artisan config:cache route:cache event:cache view:cache"
+    return 0
+  fi
+  artisan "$dir" config:cache --quiet
+  artisan "$dir" route:cache --quiet
+  artisan "$dir" event:cache --quiet
+  artisan "$dir" view:cache --quiet
+}
+
+point_current_at() {
+  run ln -sfn "$1" "$CURRENT.new"
+  run mv -T "$CURRENT.new" "$CURRENT"
+}
+
+apply_service_state() {
+  local unit enabled
+  for unit in queue scheduler; do
+    enabled=ENABLE_${unit^^}
+    if [[ "${!enabled}" == 1 ]]; then
+      run systemctl enable --quiet librarian-$unit
+      run systemctl restart librarian-$unit
+    else
+      run systemctl disable --quiet --now librarian-$unit 2>/dev/null || true
+    fi
+  done
+}
+
+wait_healthy() {
+  local _
+  ((DRY_RUN)) && return 0
+  for _ in $(seq 1 60); do
+    curl -fsS -o /dev/null "http://127.0.0.1/up" 2>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+
+other_releases() {
+  local dir live
+  live="$(basename "$(readlink -f "$CURRENT")")"
+  for dir in "$RELEASES"/*/; do
+    [[ -d "$dir" ]] && basename "$dir"
+  done | sort -r | grep -vx "$live" || true
+}
+
+prune_releases() {
+  other_releases | tail -n +"$KEEP_RELEASES" | while read -r old; do
+    run rm -rf "${RELEASES:?}/$old"
+  done
+}
+
+reload_runtime() {
+  run systemctl reload "$(php_fpm_service)"
+  run systemctl reload-or-restart caddy
+  apply_service_state
+}
+
+switch_to() {
+  local id="$1" previous=""
+  [[ -L "$CURRENT" ]] && previous="$(readlink -f "$CURRENT")"
+  point_current_at "$RELEASES/$id"
+  reload_runtime
+  if wait_healthy; then
+    log "Audiobook Librarian is healthy on $(sed -n 's/^label=//p' "$CURRENT/VERSION" 2>/dev/null || echo "$id")"
+    return 0
+  fi
+  echo "librarian-update: the new build did not become healthy, restoring the previous one" >&2
+  journalctl -u caddy --no-pager -n 10 >&2 || true
+  tail -n 20 "$DATA_DIR/storage/logs/laravel.log" >&2 2>/dev/null || true
+  if [[ -n "$previous" ]]; then
+    point_current_at "$previous"
+    reload_runtime
+  fi
+  return 1
+}
+
+do_status() {
+  echo "channel:    $REF_KIND $REF_NAME"
+  echo "queue:      $([[ $ENABLE_QUEUE == 1 ]] && echo on || echo off)   scheduler: $([[ $ENABLE_SCHEDULER == 1 ]] && echo on || echo off)"
+  if [[ -f "$CURRENT/VERSION" ]]; then
+    sed 's/^/deployed:   /' "$CURRENT/VERSION"
+  else
+    echo "deployed:   nothing yet"
+  fi
+}
+
+do_check() {
+  fetch_origin
+  resolve_ref
+  if [[ "$(deployed_commit)" == "$COMMIT" ]]; then
+    echo "Up to date: $LABEL (${COMMIT:0:10})"
+  else
+    echo "Update available: $LABEL is ${COMMIT:0:10}, deployed is $(deployed_commit | cut -c1-10)"
+  fi
+}
+
+do_rollback() {
+  local id
+  id="$(other_releases | head -1)"
+  [[ -n "$id" ]] || die "there is no earlier build to roll back to"
+  log "Rolling back to $id (the database is not rolled back; dumps are in $BACKUPS)"
+  switch_to "$id" || die "rollback target did not become healthy"
+}
+
+do_update() {
+  local id dir
+  fetch_origin
+  resolve_ref
+  refresh_updater
+  if [[ "$FORCE" -eq 0 && "$(deployed_commit)" == "$COMMIT" ]]; then
+    log "Already on $LABEL (${COMMIT:0:10}); nothing to do"
+    save_config
+    return 0
+  fi
+  id="$(date -u +%Y%m%d%H%M%S)-${COMMIT:0:10}"
+  dir="$RELEASES/$id"
+  prepare_data_dir
+  checkout_release "$dir"
+  if ((DRY_RUN)); then
+    echo "[dry-run] write $dir/VERSION"
+  else
+    printf 'commit=%s\nlabel=%s\nbuilt=%s\n' "$COMMIT" "$LABEL" "$(date -u +%FT%TZ)" >"$dir/VERSION"
+  fi
+  build_release "$dir"
+  install_managed_files "$dir"
+  migrate_database "$dir"
+  cache_release "$dir"
+  switch_to "$id" || die "update failed; the previous build is running again"
+  save_config
+  prune_releases
+}
+
+main() {
+  ORIGINAL_ARGS=("$@")
+  load_config
+  parse_args "$@"
+  case "$ACTION" in
+    status) do_status ;;
+    check) do_check ;;
+    rollback) do_rollback ;;
+    update) do_update ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

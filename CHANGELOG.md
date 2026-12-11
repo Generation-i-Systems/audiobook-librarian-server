@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Proxmox container install (`deploy/proxmox/librarian-ct.sh`, docs in `docs/PROXMOX.md`): creates a Debian 13 container with Caddy, php-fpm and Redis that shares the primary server's database and NFS-backed books, and installs `update` in it. `update` follows a branch, a tag or the newest release tag, runs forward-only migrations after a database dump, and swaps back to the previous build if the new one is not healthy.
+
 ### Fixed
 
 - `--prefetch-status`/`--prefetch-show` crashed with "Array to string conversion" when a cached result stored `author` as a list; authors are now flattened for display.
