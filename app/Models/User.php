@@ -102,6 +102,7 @@ class User extends Authenticatable implements Permissible
         'community_family_only',
         'community_share_progress',
         'locale',
+        'admin_notes',
     ];
 
     /**
@@ -112,6 +113,7 @@ class User extends Authenticatable implements Permissible
     protected $hidden = [
         'password',
         'remember_token',
+        'admin_notes',
     ];
 
     /**

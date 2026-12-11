@@ -782,3 +782,7 @@ Import crashed with UnexpectedValueException (Permission denied) in processAudio
 ## 2026-12-11: year in review
 
 Build the Wrapped-style year in review: month with the most listening time, month with the most books, favorite genre and other interesting stats, with a server endpoint alongside the client-side fallback.
+
+## 2026-12-11: add user tag filters and notes
+
+Update the add user screen to support setting tag filters while creating and to have a notes section for the user that is visible to admins.

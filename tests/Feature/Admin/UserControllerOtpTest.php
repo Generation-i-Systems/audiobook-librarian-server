@@ -263,4 +263,81 @@ class UserControllerOtpTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'pwuser2@example.com', 'must_change_password' => false]);
         Mail::assertNothingSent();
     }
+
+    public function test_create_user_saves_system_tag_filters_and_admin_notes(): void
+    {
+        Mail::fake();
+        $this->actingAs($this->admin());
+        $notes = 'Cousin of the family; ask before granting more access.';
+
+        $this->post('/admin/users', [
+            'name' => 'Filtered Guy',
+            'username' => 'filteredguy',
+            'email' => 'filteredguy@example.com',
+            'role' => 'library-user',
+            'required_tags' => 'cozy, short',
+            'ignored_tags' => 'gore',
+            'admin_notes' => $notes,
+        ])->assertRedirect(route('admin.users.index'));
+
+        $created = User::where('email', 'filteredguy@example.com')->firstOrFail();
+        $systemFilters = UserTagFilter::where('owner_key', 'account:' . $created->id)
+            ->orderBy('tag')
+            ->get(['tag', 'mode', 'scope'])
+            ->toArray();
+
+        $this->assertEquals([
+            ['tag' => 'cozy', 'mode' => UserTagFilter::MODE_REQUIRE, 'scope' => UserTagFilter::SCOPE_SYSTEM],
+            ['tag' => 'gore', 'mode' => UserTagFilter::MODE_BAN, 'scope' => UserTagFilter::SCOPE_SYSTEM],
+            ['tag' => 'short', 'mode' => UserTagFilter::MODE_REQUIRE, 'scope' => UserTagFilter::SCOPE_SYSTEM],
+        ], $systemFilters);
+        $this->assertSame($notes, $created->admin_notes);
+    }
+
+    public function test_create_user_rejects_tag_that_is_both_required_and_ignored(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->post('/admin/users', [
+            'name' => 'Conflict Guy',
+            'username' => 'conflictguy',
+            'email' => 'conflictguy@example.com',
+            'role' => 'library-user',
+            'required_tags' => 'cozy',
+            'ignored_tags' => 'cozy',
+        ])->assertSessionHasErrors('ignored_tags');
+
+        $this->assertDatabaseMissing('users', ['email' => 'conflictguy@example.com']);
+    }
+
+    public function test_create_page_shows_tag_filter_and_notes_fields(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->get('/admin/users/create')
+            ->assertOk()
+            ->assertSee('name="required_tags"', false)
+            ->assertSee('name="ignored_tags"', false)
+            ->assertSee('name="admin_notes"', false);
+    }
+
+    public function test_edit_page_shows_and_updates_admin_notes_without_exposing_them_in_serialization(): void
+    {
+        $this->actingAs($this->admin());
+        $target = User::factory()->create(['role' => 'user', 'admin_notes' => 'Original note']);
+
+        $this->get('/admin/users/' . $target->id . '/edit')->assertOk()->assertSee('Original note');
+
+        $this->put('/admin/users/' . $target->id, [
+            'name' => $target->name,
+            'username' => $target->username,
+            'email' => $target->email,
+            'role' => 'user',
+            'admin_notes' => 'Updated note',
+        ])->assertRedirect(route('admin.users.index'));
+
+        $fresh = $target->fresh();
+        $this->assertSame('Updated note', $fresh->admin_notes);
+        $this->assertArrayNotHasKey('admin_notes', $fresh->toArray());
+    }
 }

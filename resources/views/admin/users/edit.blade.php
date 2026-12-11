@@ -134,6 +134,11 @@
                 <div class="form-text">{{ __('Books with any of these tags are hidden.') }}</div>
             </div>
         </div>
+        <div class="mb-3">
+            <label for="admin_notes" class="form-label">{{ __('Admin Notes') }}</label>
+            <textarea name="admin_notes" id="admin_notes" class="form-control" rows="4" maxlength="5000">{{ old('admin_notes', $adminNotes) }}</textarea>
+            <div class="form-text">{{ __('Visible to administrators only.') }}</div>
+        </div>
             </div>
             <div class="card-footer d-flex justify-content-between align-items-center">
                 <div>

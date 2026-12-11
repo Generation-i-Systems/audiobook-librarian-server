@@ -121,6 +121,7 @@ class UserAccountService
             'facebook_id' => $data['facebook_id'] ?? null,
             'apple_id' => $data['apple_id'] ?? null,
             'must_change_password' => $data['must_change_password'] ?? false,
+            'admin_notes' => $data['admin_notes'] ?? null,
         ]);
 
         app(UserTagFilterService::class)->applyDefaultFilters($user);

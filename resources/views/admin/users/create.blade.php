@@ -43,6 +43,30 @@
                 <input type="password" name="password_confirmation" id="password_confirmation" class="form-control">
             </div>
         </div>
+        <div class="border-top pt-3 mt-4">
+            <h6>{{ __('Content Tag Filters') }}</h6>
+            <p class="text-muted small">{{ __('Comma-separated tags. These administrator-managed filters apply to every book listing for this user.') }}</p>
+            <div class="mb-3">
+                <label for="required_tags" class="form-label">{{ __('Required Tags') }}</label>
+                <input type="text" name="required_tags" id="required_tags" class="form-control"
+                       value="{{ old('required_tags') }}" placeholder="cozy, short">
+                <div class="form-text">{{ __('Only books with all of these tags are shown.') }}</div>
+                @error('required_tags')<div class="text-danger small">{{ $message }}</div>@enderror
+            </div>
+            <div class="mb-3">
+                <label for="ignored_tags" class="form-label">{{ __('Ignored Tags') }}</label>
+                <input type="text" name="ignored_tags" id="ignored_tags" class="form-control"
+                       value="{{ old('ignored_tags') }}" placeholder="spoilers, gore">
+                <div class="form-text">{{ __('Books with any of these tags are hidden.') }}</div>
+                @error('ignored_tags')<div class="text-danger small">{{ $message }}</div>@enderror
+            </div>
+        </div>
+        <div class="mb-3">
+            <label for="admin_notes" class="form-label">{{ __('Admin Notes') }}</label>
+            <textarea name="admin_notes" id="admin_notes" class="form-control" rows="4" maxlength="5000">{{ old('admin_notes') }}</textarea>
+            <div class="form-text">{{ __('Visible to administrators only.') }}</div>
+            @error('admin_notes')<div class="text-danger small">{{ $message }}</div>@enderror
+        </div>
         <button type="submit" class="btn btn-primary">{{ __('Add User') }}</button>
         <a href="{{ route('admin.users.index') }}" class="btn btn-secondary">{{ __('Cancel') }}</a>
     </form>

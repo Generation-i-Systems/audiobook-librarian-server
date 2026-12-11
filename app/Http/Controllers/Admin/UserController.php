@@ -58,7 +58,17 @@ class UserController extends Controller
             'password' => [$sendOtpRequested ? 'nullable' : 'required', 'string', 'min:6', 'confirmed'],
             'role' => ['required', 'string', Rule::in(array_keys(Role::assignable()))],
             'send_otp_email' => 'sometimes|boolean',
+            'required_tags' => 'nullable|string|max:2000',
+            'ignored_tags' => 'nullable|string|max:2000',
+            'admin_notes' => 'nullable|string|max:5000',
         ]);
+        $requiredTags = UserTagFilterService::parseTagList($validated['required_tags'] ?? null);
+        $ignoredTags = UserTagFilterService::parseTagList($validated['ignored_tags'] ?? null);
+        if (array_intersect($requiredTags, $ignoredTags) !== []) {
+            return back()
+                ->withInput()
+                ->withErrors(['ignored_tags' => 'A tag cannot be both required and ignored.']);
+        }
         // Uniqueness check
         if ($this->documentStoreService->userExistsByUsername($validated['username'])) {
             return back()->withErrors(['username' => 'Username already exists.']);
@@ -78,9 +88,19 @@ class UserController extends Controller
             'password' => $hasPassword ? Hash::make($validated['password']) : Hash::make(\Illuminate\Support\Str::random(32)),
             'role' => $validated['role'],
             'must_change_password' => !$hasPassword || $sendOtp,
+            'admin_notes' => $validated['admin_notes'] ?? null,
         ];
 
         $userId = $this->documentStoreService->createUser($userData);
+
+        if ($userId && ($requiredTags !== [] || $ignoredTags !== [])) {
+            $this->userTagFilterService->replaceSystemFilters(
+                auth()->user(),
+                User::findOrFail($userId),
+                $requiredTags,
+                $ignoredTags,
+            );
+        }
 
         if ($userId && $sendOtp) {
             $apiController = app(AdminUserController::class);
@@ -104,10 +124,11 @@ class UserController extends Controller
             ->groupBy('mode');
 
         $allPermissions = Permission::query()->orderBy('label')->get();
-        $eloquentUser = User::findOrFail($id);
+        $eloquentUser = User::findOrFail((int) $id);
         $userPermissionKeys = $eloquentUser->permissions()->pluck('permissions.key')->all();
         $rolePermissionKeys = $eloquentUser->authRole?->permissionKeys() ?? [];
         $roleLabel = $eloquentUser->authRole?->label;
+        $adminNotes = $eloquentUser->admin_notes;
 
         return view(
             'admin.users.edit',
@@ -118,7 +139,8 @@ class UserController extends Controller
                 'allPermissions',
                 'userPermissionKeys',
                 'rolePermissionKeys',
-                'roleLabel'
+                'roleLabel',
+                'adminNotes'
             ) + ['assignableRoles' => Role::assignable()]
         );
     }
@@ -165,6 +187,7 @@ class UserController extends Controller
             'password' => 'nullable|string|min:6|confirmed',
             'required_tags' => 'nullable|string|max:2000',
             'ignored_tags' => 'nullable|string|max:2000',
+            'admin_notes' => 'nullable|string|max:5000',
         ]);
 
         $requiredTags = UserTagFilterService::parseTagList($validated['required_tags'] ?? null);
