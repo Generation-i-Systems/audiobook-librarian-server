@@ -778,3 +778,7 @@ Import crashed with UnexpectedValueException (Permission denied) in processAudio
 ## 2026-12-01: prefetch-status Array to string
 
 `ibk --prefetch-status` crashed with ErrorException "Array to string conversion" at ImportBooksFromDownloads.php:1023 after listing the first entries.
+
+## 2026-12-11: year in review
+
+Build the Wrapped-style year in review: month with the most listening time, month with the most books, favorite genre and other interesting stats, with a server endpoint alongside the client-side fallback.

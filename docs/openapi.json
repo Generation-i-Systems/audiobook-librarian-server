@@ -76,6 +76,115 @@
             }
         },
         "schemas": {
+            "YearInReview": {
+                "type": "object",
+                "properties": {
+                    "year": {
+                        "type": "integer"
+                    },
+                    "total_seconds": {
+                        "type": "integer"
+                    },
+                    "active_days": {
+                        "type": "integer"
+                    },
+                    "longest_streak_days": {
+                        "type": "integer"
+                    },
+                    "books_listened": {
+                        "type": "integer"
+                    },
+                    "books_finished": {
+                        "type": "integer"
+                    },
+                    "top_books": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "seconds": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "top_authors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "seconds": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "top_genres": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "seconds": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "busiest_month_by_time": {
+                        "type": "object",
+                        "nullable": true,
+                        "description": "Month (YYYY-MM) with the most listening; value is seconds.",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "value": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "busiest_month_by_books": {
+                        "type": "object",
+                        "nullable": true,
+                        "description": "Month (YYYY-MM) with the most different books; value is the book count.",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "value": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "busiest_day": {
+                        "type": "object",
+                        "nullable": true,
+                        "description": "Day (YYYY-MM-DD) with the most listening; value is seconds.",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "value": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "peak_hour": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Hour of day (0-23) in which most listening started."
+                    }
+                }
+            },
             "TranscriptionWord": {
                 "type": "object",
                 "required": [
@@ -7798,6 +7907,58 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/statistics/year-in-review": {
+            "get": {
+                "tags": [
+                    "Statistics"
+                ],
+                "summary": "Get a year-in-review summary of listening",
+                "operationId": "getYearInReview",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "year",
+                        "in": "query",
+                        "description": "Calendar year; defaults to the current year.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 2000,
+                            "maximum": 2100
+                        }
+                    },
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Year in review",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/YearInReview"
                                 }
                             }
                         }

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Services\BookCompletionService;
 use App\Services\ControllerDatabaseService as ControllerDatabase;
 use App\Services\ListeningActivityService;
+use App\Services\YearInReviewService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -60,6 +61,19 @@ class StatisticsController extends Controller
     /**
      * Get listening statistics overview (OpenAPI spec)
      */
+    public function getYearInReview(Request $request, YearInReviewService $yearInReviewService): JsonResponse
+    {
+        $validated = $request->validate([
+            'year' => 'nullable|integer|min:2000|max:2100',
+        ]);
+
+        return response()->json($yearInReviewService->build(
+            Auth::id(),
+            (string) $request->header('X-Device-ID', 'unknown'),
+            (int) ($validated['year'] ?? now()->year),
+        ));
+    }
+
     public function getOverview(Request $request): JsonResponse
     {
         $validated = $request->validate([
