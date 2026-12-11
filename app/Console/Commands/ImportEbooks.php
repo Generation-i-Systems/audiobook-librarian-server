@@ -13,6 +13,7 @@ class ImportEbooks extends Command
                             {--source= : Directory holding ebooks (default: config import.ebooks_path)}
                             {--library= : Library root (default: the books disk root)}
                             {--loose : Also scan subfolders and match free-form names like "Author - [Series 01] - Title"}
+                            {--copy : Copy ebooks into the library and leave the originals in place}
                             {--dry-run : Preview matches without moving files}';
 
     protected $description = 'File ebooks next to their matching audiobook folder (confident matches only)';
@@ -33,13 +34,14 @@ class ImportEbooks extends Command
             return Command::FAILURE;
         }
 
-        $report = $ebooks->importDirectory($source, $library, (bool) $this->option('dry-run'), null, (bool) $this->option('loose'));
+        $report = $ebooks->importDirectory($source, $library, (bool) $this->option('dry-run'), null, (bool) $this->option('loose'), (bool) $this->option('copy'));
         foreach ($report as $row) {
             $line = strtoupper($row['status']) . ': ' . basename($row['file']) . ($row['target'] ? " -> {$row['target']}" : '') . " ({$row['detail']})";
             $row['status'] === 'error' ? $this->error($line) : ($this->output->isVerbose() || $row['status'] !== 'left' ? $this->line($line) : null);
         }
-        $moved = count(array_filter($report, static fn (array $r): bool => $r['status'] === 'moved'));
-        $this->info(($this->option('dry-run') ? 'Preview complete; no files moved. ' : '') . "Moved {$moved} of " . count($report) . ' ebooks.');
+        $verb = $this->option('copy') ? 'copied' : 'moved';
+        $done = count(array_filter($report, static fn (array $r): bool => $r['status'] === $verb));
+        $this->info(($this->option('dry-run') ? "Preview complete; no files {$verb}. " : '') . ucfirst($verb) . " {$done} of " . count($report) . ' ebooks.');
 
         return Command::SUCCESS;
     }

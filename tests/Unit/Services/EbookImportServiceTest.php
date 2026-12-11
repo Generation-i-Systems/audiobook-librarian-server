@@ -64,6 +64,18 @@ class EbookImportServiceTest extends TestCase
         $this->assertFileExists($this->root . '/in/Mystery_Book_-_Nobody_Known.epub');
     }
 
+    public function testCopyKeepsTheSourceFileAndReportsCopied(): void
+    {
+        $service = new EbookImportService('');
+        file_put_contents($this->root . '/in/Standalone_Tale_-_Jane_Doe.epub', 'book-bytes');
+
+        $report = $service->importDirectory($this->root . '/in', $this->root . '/library', false, null, false, true);
+
+        $this->assertSame(['copied'], array_column($report, 'status'));
+        $this->assertSame('book-bytes', file_get_contents($this->root . '/library/Fantasy/Jane Doe/Standalone Tale/Standalone Tale - Jane Doe.epub'));
+        $this->assertSame('book-bytes', file_get_contents($this->root . '/in/Standalone_Tale_-_Jane_Doe.epub'));
+    }
+
     public function testDryRunChangesNothingAndExistingDestinationIsNeverReplaced(): void
     {
         $service = new EbookImportService('');

@@ -355,11 +355,11 @@ class EbookImportService
     }
 
     /**
-     * Plan and (unless $dryRun) move every ebook in $source into its matching audiobook folder.
+     * Plan and (unless $dryRun) move (or, with $keepSource, copy) every ebook in $source into its matching audiobook folder.
      *
      * @return list<array{file: string, status: string, target: ?string, detail: string}>
      */
-    public function importDirectory(string $source, string $library, bool $dryRun = false, ?callable $log = null, bool $loose = false): array
+    public function importDirectory(string $source, string $library, bool $dryRun = false, ?callable $log = null, bool $loose = false, bool $keepSource = false): array
     {
         $report = [];
         if (!is_dir($source) || !is_dir($library)) {
@@ -387,8 +387,8 @@ class EbookImportService
                 continue;
             }
             try {
-                $this->moveEbook($file, $target);
-                $report[] = ['file' => $file, 'status' => 'moved', 'target' => $target, 'detail' => $plan['reason']];
+                $this->moveEbook($file, $target, $keepSource);
+                $report[] = ['file' => $file, 'status' => $keepSource ? 'copied' : 'moved', 'target' => $target, 'detail' => $plan['reason']];
             } catch (\Throwable $e) {
                 Log::warning('Failed to move ebook', ['file' => $file, 'target' => $target, 'error' => $e->getMessage()]);
                 $report[] = ['file' => $file, 'status' => 'error', 'target' => $target, 'detail' => $e->getMessage()];
@@ -418,9 +418,9 @@ class EbookImportService
     }
 
     /**
-     * Copy, verify, then delete the source. Never replaces an existing target.
+     * Copy, verify, then delete the source unless $keepSource. Never replaces an existing target.
      */
-    public function moveEbook(string $source, string $target): void
+    public function moveEbook(string $source, string $target, bool $keepSource = false): void
     {
         $in = fopen($source, 'rb');
         $out = $in === false ? false : @fopen($target, 'xb');
@@ -454,6 +454,8 @@ class EbookImportService
         }
 
         @chmod($target, 0664);
-        unlink($source);
+        if (!$keepSource) {
+            unlink($source);
+        }
     }
 }
