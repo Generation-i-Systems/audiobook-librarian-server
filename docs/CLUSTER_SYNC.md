@@ -1,6 +1,6 @@
 # Server clustering (application-layer sync)
 
-Status: design; phase 1 (identity and clock) is implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+Status: design; phases 1-2 (identity, clock, peer and outbox tables) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
 last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
 
 Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
@@ -85,7 +85,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
 1. **Foundation (done):** `sync_uuid` on books, authors, narrators, series, genres, publishers and users
    (`HasSyncUuid`, `SyncedTables`), `php artisan cluster:backfill-uuids [--table=] [--chunk=] [--dry-run]`, and the
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
-2. **Server identity and peers:** `sync_changes` outbox, `cluster_peers`, this server's id and clock state.
+2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** capture observers, applier with per-field merge, pull endpoint and command, signed auth,
    peer commands.
 4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables

@@ -3,6 +3,7 @@
 ### Added
 
 - Cluster sync foundation (`docs/CLUSTER_SYNC.md`): a nullable, unique `sync_uuid` on books, authors, narrators, series, genres, publishers and users, assigned on create and filled for existing rows by `php artisan cluster:backfill-uuids` (chunked, `--dry-run`, safe to repeat), plus a hybrid logical clock for per-field last-writer-wins merging. Run the backfill once after migrating. Records now expose `sync_uuid`.
+- Cluster sync identity and peers: `cluster_state` (this server's id and persisted hybrid clock), `cluster_peers` (name, URL, encrypted shared secret, mode, pull cursor) and the `sync_changes` outbox tables, with `ClusterClock` issuing monotonic clock stamps and absorbing remote ones. Additive migration; nothing is captured or sent yet.
 - Proxmox container install (`deploy/proxmox/librarian-ct.sh`, docs in `docs/PROXMOX.md`): creates a Debian 13 container with Caddy, php-fpm and Redis that shares the primary server's database and NFS-backed books, and installs `update` in it. `update` follows a branch, a tag or the newest release tag, runs forward-only migrations after a database dump, and swaps back to the previous build if the new one is not healthy.
 
 ### Fixed

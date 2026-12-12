@@ -563,6 +563,8 @@ about whether the image actually builds, boots, serves traffic, or persists data
   the query builder (not models) still leaves `sync_uuid` null until the backfill, and that API clients tolerate the
   new `sync_uuid` field on records.
 
+- **Cluster tables migration on the live database** (`2026_12_12_000002_create_cluster_tables`) — additive `Schema::create` only, tested on in-memory SQLite. Not provable here: behaviour on the live MariaDB (index key lengths, JSON column). `ClusterClock` concurrency across PHP workers relies on `lockForUpdate`, which SQLite tests do not exercise.
+
 ---
 
 ## Adding New Items

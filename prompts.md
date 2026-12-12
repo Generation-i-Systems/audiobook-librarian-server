@@ -794,3 +794,7 @@ The server can already deploy to docker. Follow the inkyard project's Proxmox im
 ## 2026-12-12: server synchronization
 
 Start on server synchronization. Assume book files are kept in sync externally in one mode; in another mode support downloading/uploading book archives between the servers as well as synchronizing metadata and user metadata. Decisions: sync UUIDs for identity, per-field last-writer-wins, pull plus push transport, archives both on demand and automatic. Phase 1: identity and clock.
+
+## 2026-12-12: server synchronization, phase 2
+
+Continue the sync work: server identity, peers and the change outbox tables.
