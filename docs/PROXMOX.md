@@ -41,6 +41,15 @@ caches config/routes/views, flips `/opt/librarian/current`, reloads php-fpm, Cad
 from the commit being deployed on every update, so change settings in `/etc/librarian/librarian.env` and
 `/etc/librarian/update.conf`, not in those files.
 
+## First build
+
+`composer install` downloads about 300 MB of packages from GitHub. GitHub allows 60 unauthenticated archive
+downloads an hour, after which Composer falls back to cloning whole repositories, which can take hours on a slow
+link. Either put a token in `/etc/librarian/composer-auth.json`
+(`{"github-oauth": {"github.com": "TOKEN"}}`, read by `update` as `COMPOSER_AUTH`), or seed Composer's cache from a
+machine that already has it: `tar -C ~/.cache/composer -cf - files | ssh HOST 'pct exec CTID -- tar -C
+/root/.cache/composer -xf -'`. Later updates reuse the container's cache.
+
 ## Shared database
 
 For now the container uses the primary server's database (`DB_HOST`). Consequences:

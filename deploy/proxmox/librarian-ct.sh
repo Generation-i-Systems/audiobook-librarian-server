@@ -52,7 +52,7 @@ DEPLOY_KEY=/root/.ssh/librarian_deploy
 WEB_UID=33
 AUDIO_GID=29
 PACKAGES="php-fpm php-cli php-mysql php-sqlite3 php-gd php-mbstring php-xml php-zip php-intl php-bcmath php-curl \
-php-redis redis-server composer nodejs npm ffmpeg git curl ca-certificates openssh-client mariadb-client caddy"
+php-redis redis-server composer nodejs npm ffmpeg git curl ca-certificates openssh-client mariadb-client unzip caddy"
 
 DRY_RUN=0
 VERBOSE=0
@@ -178,7 +178,7 @@ create_container() {
   log "Creating container $CTID ($CT_HOSTNAME) on $STORAGE"
   run pct create "$CTID" "$TEMPLATE" \
     --hostname "$CT_HOSTNAME" --cores "$CORES" --memory "$MEMORY" --swap "$SWAP" \
-    --rootfs "$STORAGE:$DISK" --net0 "$net" --unprivileged 1 --onboot 1 --timezone host \
+    --rootfs "$STORAGE:$DISK" --net0 "$net" --unprivileged 1 --features nesting=1 --onboot 1 --timezone host \
     --mp0 "$BOOKS_HOST_PATH,mp=$BOOKS_CT_PATH" \
     --tags "audiobook;librarian" \
     --description "Audiobook Librarian server. Update with: pct exec $CTID -- update" >/dev/null
@@ -340,7 +340,7 @@ create() {
   install_updater
   write_environment
   log "Building and starting Audiobook Librarian"
-  ct librarian-update "$@"
+  ct /usr/local/bin/librarian-update "$@"
   ((DRY_RUN)) && return 0
   local address
   address="$(pct exec "$CTID" -- hostname -I | awk '{print $1}')"
@@ -354,7 +354,7 @@ update() {
   require_proxmox
   CTID="${1:?usage: librarian-ct.sh update CTID [librarian-update options]}"
   shift
-  ct librarian-update "$@"
+  ct /usr/local/bin/librarian-update "$@"
 }
 
 main() {

@@ -28,6 +28,7 @@ CONF="${LIBRARIAN_UPDATE_CONF:-/etc/librarian/update.conf}"
 ENV_FILE="${LIBRARIAN_ENV_FILE:-/etc/librarian/librarian.env}"
 DATA_DIR="${LIBRARIAN_DATA_DIR:-/var/lib/librarian}"
 BACKUPS="${LIBRARIAN_BACKUPS:-/var/backups/librarian}"
+COMPOSER_AUTH_FILE="${LIBRARIAN_COMPOSER_AUTH:-/etc/librarian/composer-auth.json}"
 WEB_USER=www-data
 KEEP_RELEASES=3
 KEEP_BACKUPS=5
@@ -247,7 +248,15 @@ build_release() {
     echo "[dry-run] npm ci && npm run build in $dir"
     return 0
   fi
-  (cd "$dir" && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --no-interaction --optimize-autoloader --quiet)
+  (
+    cd "$dir"
+    if [[ -f "$COMPOSER_AUTH_FILE" ]]; then
+      COMPOSER_AUTH="$(cat "$COMPOSER_AUTH_FILE")"
+      export COMPOSER_AUTH
+    fi
+    COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_PROCESS_TIMEOUT=0 \
+      composer install --no-dev --no-interaction --optimize-autoloader --quiet
+  )
   log "Building the frontend assets"
   (
     cd "$dir"
@@ -370,8 +379,7 @@ switch_to() {
   local id="$1" previous=""
   [[ -L "$CURRENT" ]] && previous="$(readlink -f "$CURRENT")"
   point_current_at "$RELEASES/$id"
-  reload_runtime
-  if wait_healthy; then
+  if reload_runtime && wait_healthy; then
     log "Audiobook Librarian is healthy on $(sed -n 's/^label=//p' "$CURRENT/VERSION" 2>/dev/null || echo "$id")"
     return 0
   fi
