@@ -1,7 +1,11 @@
 # Caddy inside the Proxmox container (managed by librarian-update): serves the Laravel app through php-fpm.
-# TLS is terminated by the reverse proxy in front of the container; X-Forwarded-* headers reach the app as sent.
+# TLS is terminated by the reverse proxy in front of the container, which this trusts for client addresses.
+# Needs Caddy 2.7 or newer (the official Caddy apt repository, not Debian's package).
 {
 	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+	}
 }
 
 :80 {

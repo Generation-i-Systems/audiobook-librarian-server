@@ -1,7 +1,7 @@
 # Proxmox container install
 
 `deploy/proxmox/librarian-ct.sh` creates an unprivileged Debian 13 container on a Proxmox VE host that runs the
-server (Caddy, php-fpm, a Redis for the queue and cache) and installs `update` inside it, in the style of the
+server (Caddy from the official Caddy apt repository, php-fpm, a Redis for the queue and cache) and installs `update` inside it, in the style of the
 community scripts. It is the same layout as the Inkyard container.
 
 ```bash
@@ -79,7 +79,7 @@ is `deploy/proxmox/Caddyfile`.
 
 ## TLS
 
-The container speaks plain HTTP on port 80 and trusts private-range proxies for the client address. Point the
+The container speaks plain HTTP on port 80 and trusts private-range proxies for the client address (`trusted_proxies`, which needs Caddy 2.7+; Debian's own package is too old). Point the
 existing reverse proxy for the public name at `http://<container-ip>:80`. A later step can let Caddy in the
 container obtain its own certificate through the DNS provider.
 

@@ -52,7 +52,7 @@ DEPLOY_KEY=/root/.ssh/librarian_deploy
 WEB_UID=33
 AUDIO_GID=29
 PACKAGES="php-fpm php-cli php-mysql php-sqlite3 php-gd php-mbstring php-xml php-zip php-intl php-bcmath php-curl \
-php-redis redis-server composer nodejs npm ffmpeg git curl ca-certificates openssh-client mariadb-client unzip caddy"
+php-redis redis-server composer nodejs npm ffmpeg git curl ca-certificates openssh-client mariadb-client unzip"
 
 DRY_RUN=0
 VERBOSE=0
@@ -194,11 +194,15 @@ create_container() {
 }
 
 install_packages() {
-  log "Installing PHP, Caddy, Redis, Node and ffmpeg"
+  log "Installing PHP, Caddy (official repository), Redis, Node and ffmpeg"
   ct bash -euo pipefail -c "
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq $PACKAGES >/dev/null
+    apt-get install -y -qq $PACKAGES gnupg >/dev/null
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update -qq
+    apt-get install -y -qq caddy >/dev/null
     apt-get clean
     usermod -aG audio www-data
     install -d /opt/librarian/releases /etc/librarian /var/lib/librarian
