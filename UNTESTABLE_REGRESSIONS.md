@@ -556,6 +556,13 @@ about whether the image actually builds, boots, serves traffic, or persists data
   the health-check rollback. Verify on the host with `librarian-ct.sh -n create`, then a real create, `update
   --check`, `update --release`, and `update --rollback`.
 
+- **Cluster sync UUID backfill on the live database** (`cluster:backfill-uuids`, migration
+  `2026_12_12_000001_add_sync_uuid_to_synced_tables`) — tests run on empty in-memory SQLite. Not provable
+  locally: lock time of adding the unique index to the real MariaDB tables, backfill duration over the real row
+  counts (run `--dry-run` first and use a small `--chunk`), that every importer path creating records through
+  the query builder (not models) still leaves `sync_uuid` null until the backfill, and that API clients tolerate the
+  new `sync_uuid` field on records.
+
 ---
 
 ## Adding New Items

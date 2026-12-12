@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use App\Contracts\Permissible;
 use App\Enums\PermissionKey;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +18,7 @@ use App\Traits\Auditable;
 
 /**
  * @property int $id
+ * @property string|null $sync_uuid
  * @property string $name
  * @property string $username
  * @property string $email
@@ -73,6 +75,7 @@ use App\Traits\Auditable;
  */
 class User extends Authenticatable implements Permissible
 {
+    use HasSyncUuid;
     use HasApiTokens;
     use HasFactory;
     use Notifiable;

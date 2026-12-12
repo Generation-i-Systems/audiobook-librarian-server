@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * @property int $id
+ * @property string|null $sync_uuid
  * @property string|null $title
  * @property string|null $description
  * @property string|null $directoryPath
@@ -133,6 +135,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class Book extends Model
 {
+    use HasSyncUuid;
     use HasFactory;
     use CamelCaseAttributeAccess;
     use Auditable;

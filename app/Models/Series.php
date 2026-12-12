@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -11,6 +12,7 @@ use App\Traits\Auditable;
 
 /**
  * @property int $id
+ * @property string|null $sync_uuid
  * @property string $name
  * @property bool $is_collection
  * @property bool $isFavorite
@@ -43,6 +45,7 @@ use App\Traits\Auditable;
  */
 class Series extends Model
 {
+    use HasSyncUuid;
     use HasFactory;
     use CamelCaseAttributeAccess;
     use Auditable;

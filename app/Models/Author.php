@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -10,6 +11,7 @@ use App\Traits\Auditable;
 
 /**
  * @property int $id
+ * @property string|null $sync_uuid
  * @property string $name
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
@@ -41,6 +43,7 @@ use App\Traits\Auditable;
  */
 class Author extends Model
 {
+    use HasSyncUuid;
     use HasFactory;
     use CamelCaseAttributeAccess;
     use Auditable;

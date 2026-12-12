@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
 /**
  * @property int $id
+ * @property string|null $sync_uuid
  * @property string $name
  * @property string|null $slug
  * @property string|null $description
@@ -41,6 +44,8 @@ use Illuminate\Support\Str;
  */
 class Publisher extends Model
 {
+    use HasFactory;
+    use HasSyncUuid;
     use SoftDeletes;
 
     /**
