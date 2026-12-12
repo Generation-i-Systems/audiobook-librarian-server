@@ -1,0 +1,101 @@
+# Server clustering (application-layer sync)
+
+Status: design; phase 1 (identity and clock) is implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
+
+Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
+database, so it replaces the shared-DB setup in [PROXMOX.md](PROXMOX.md).
+
+## Modes
+
+| Mode | Book files | What syncs |
+| --- | --- | --- |
+| `metadata` | kept in sync outside the app (NFS, rsync, Syncthing) | library metadata and user data. A book whose files are not on disk is reported, not fetched. |
+| `archives` | moved by the app | everything in `metadata`, plus book archives downloaded from or uploaded to a peer, imported through the normal import service. |
+
+The mode is per peer (`cluster_peers.mode`). Archive transfer can run on demand (admin command/UI) or automatically
+(`CLUSTER_AUTO_FETCH`), with a disk-space guard.
+
+## Identity
+
+Auto-increment ids differ per server, so every synced table gets a nullable, unique `sync_uuid` (UUID). Packets only
+carry UUIDs; local ids never leave the server. Pivot rows (`author_book`, `book_narrator`, `book_genre`,
+`book_series`, `book_tags`) have no identity of their own and travel as arrays of UUIDs inside the owning book's
+packet. UUIDs are assigned on create (trait `HasSyncUuid`) and backfilled in chunks by `cluster:backfill-uuids`
+(never inside a migration, so a large table cannot lock the live database).
+
+Users are matched across servers by `sync_uuid`; the first time two servers meet, `cluster:link-users` pairs
+accounts by email and stamps the same UUID on both sides.
+
+## Clock and conflicts
+
+Every change carries a hybrid logical clock (HLC): `<unix ms, 13 digits>-<counter, 5 digits>-<server id>`. It sorts as
+a string, survives clock skew (a received timestamp ahead of the local clock advances the local clock) and breaks
+ties by server id. Conflicts resolve **per field**: the field with the greatest HLC wins. A delete is a tombstone with
+its own HLC; a later edit resurrects. Losing writes are logged (`sync_conflicts`), not silently dropped.
+
+## Packets
+
+A packet is one JSON object per changed record:
+
+```json
+{
+  "id": "change uuid",
+  "entity": "books",
+  "uuid": "record sync_uuid",
+  "op": "upsert | delete",
+  "hlc": "0001797043971000-00003-srvA",
+  "origin": "server uuid",
+  "fields": {"title": ["New title", "0001797043971000-00003-srvA"]},
+  "relations": {"authors": ["uuid", "uuid"], "genres": ["uuid"]}
+}
+```
+
+`fields` holds a clock per field, so a receiver can merge field by field. Applying a packet is idempotent (same
+`id` twice is a no-op) and never re-emits the change to the peer it came from.
+
+## Change capture
+
+Model observers write a row to `sync_changes` (an outbox with a local auto-increment cursor) for every create,
+update and delete of a synced model, including pivot attach/detach on books. Writes done by the sync applier are
+flagged so they are not captured again. Bulk query-builder writes that bypass models are not captured; the importer
+and repair commands use models, and `cluster:rescan` re-emits a table by comparing hashes for anything else.
+
+## Transport
+
+- **Pull (the safety net):** `GET /api/v1/cluster/changes?cursor=N&limit=500` returns packets after the peer's
+  cursor; the scheduler runs `cluster:pull` each minute for each peer and stores the new cursor only after a batch
+  applies.
+- **Push (latency):** after a captured change, a queued job POSTs the packet batch to
+  `/api/v1/cluster/apply` on each peer, with backoff. A failed push is harmless: the peer pulls it later.
+- **Auth:** peers register a shared secret (`cluster:peer:add`). Requests are signed
+  (`HMAC-SHA256(secret, method + path + timestamp + sha256(body))`) with a five-minute window; the secret is stored
+  encrypted. HTTPS is required outside `local`.
+
+## Archives
+
+`GET /api/v1/cluster/books/{uuid}/archive` streams a tar of the book directory (range requests supported) with a
+manifest of file names, sizes and hashes; `POST` to the same path accepts one. Receiving a book archive goes through
+the import service (never raw file moves), verifies hashes, honours the receiving server's directory confirmation
+rules, and records the result. Books whose metadata is synced but whose files are absent are listed as
+`remote only` and can be fetched individually or in bulk.
+
+## Phases
+
+1. **Foundation (done):** `sync_uuid` on books, authors, narrators, series, genres, publishers and users
+   (`HasSyncUuid`, `SyncedTables`), `php artisan cluster:backfill-uuids [--table=] [--chunk=] [--dry-run]`, and the
+   `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
+2. **Server identity and peers:** `sync_changes` outbox, `cluster_peers`, this server's id and clock state.
+3. **Metadata sync:** capture observers, applier with per-field merge, pull endpoint and command, signed auth,
+   peer commands.
+4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
+   get their UUID backfill and cursoring in this phase).
+5. **Push:** queued push jobs with backoff, health status per peer.
+6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.
+7. **Hardening:** conflict log and admin view, `cluster:rescan`, replay and partition tests.
+
+## Risks and untestable areas
+
+Tracked in `UNTESTABLE_REGRESSIONS.md`: real two-server behaviour over a network, clock skew in production,
+large-table backfill time on the live database, archive transfer of multi-GB books, and NFS/rsync races between
+external file sync and the importer.

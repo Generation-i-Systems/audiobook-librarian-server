@@ -790,3 +790,7 @@ Update the add user screen to support setting tag filters while creating and to 
 ## 2026-12-11: proxmox container install
 
 The server can already deploy to docker. Follow the inkyard project's Proxmox implementation to add Proxmox support with a community-scripts-style script: install the server as a new container on the pve host (books.saturn.generation-i.com) that can be updated like public-script containers from a release, a tag or a branch, and that will cluster with the local server. Decision: for now use the local database and the host NFS mounts for books; application-layer sync comes later.
+
+## 2026-12-12: server synchronization
+
+Start on server synchronization. Assume book files are kept in sync externally in one mode; in another mode support downloading/uploading book archives between the servers as well as synchronizing metadata and user metadata. Decisions: sync UUIDs for identity, per-field last-writer-wins, pull plus push transport, archives both on demand and automatic. Phase 1: identity and clock.
