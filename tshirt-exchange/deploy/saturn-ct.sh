@@ -13,11 +13,12 @@
 #   CTID [next free]  CT_HOSTNAME [tshirts]  CORES [1]  MEMORY [512 MiB]  SWAP [256]  DISK [4 GiB]
 #   STORAGE [local-lvm or first rootdir pool]  TEMPLATE_STORAGE [local]  BRIDGE [vmbr0]
 #   IP [dhcp or a CIDR such as 192.168.10.51/24]  GATEWAY [none]  OS_TEMPLATE [debian-13-standard]
-#   PUBLIC_URL [https://tshirts.saturn.generation-i.com]
+#   BASE_PATH [/t-shirt-exchange]  PUBLIC_URL [https://saturn.generation-i.com/t-shirt-exchange]
 #   ADMIN_PASSWORD [generated, printed once, kept in /etc/tshirts/tshirts.env inside the container]
 #
-# The app listens on port 80 inside the container with its SQLite database in /var/lib/tshirts. Point the
-# reverse proxy for PUBLIC_URL at http://<container-ip>:80 and send X-Forwarded-For (TRUST_PROXY=1 is set).
+# The app listens on port 80 inside the container with its SQLite database in /var/lib/tshirts. On the reverse
+# proxy for saturn.generation-i.com, send the BASE_PATH location to http://<container-ip>:80 (with or without
+# stripping the prefix) and pass X-Forwarded-For (TRUST_PROXY=1 is set).
 
 set -euo pipefail
 
@@ -31,7 +32,8 @@ BRIDGE="${BRIDGE:-vmbr0}"
 IP="${IP:-dhcp}"
 GATEWAY="${GATEWAY:-}"
 OS_TEMPLATE="${OS_TEMPLATE:-debian-13-standard}"
-PUBLIC_URL="${PUBLIC_URL:-https://tshirts.saturn.generation-i.com}"
+BASE_PATH="${BASE_PATH:-/t-shirt-exchange}"
+PUBLIC_URL="${PUBLIC_URL:-https://saturn.generation-i.com$BASE_PATH}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRY_RUN=0
@@ -154,7 +156,7 @@ write_service() {
   fi
   if ! pct exec "$CTID" -- test -f /etc/tshirts/tshirts.env; then
     local pw="${ADMIN_PASSWORD:-$(openssl rand -base64 18 | tr -d '/+=')}"
-    pct exec "$CTID" -- bash -c "umask 077; printf 'PORT=80\nTRUST_PROXY=1\nDATA_FILE=/var/lib/tshirts/exchange.sqlite\nADMIN_PASSWORD=%s\n' '$pw' > /etc/tshirts/tshirts.env"
+    pct exec "$CTID" -- bash -c "umask 077; printf 'PORT=80\nTRUST_PROXY=1\nBASE_PATH=$BASE_PATH\nDATA_FILE=/var/lib/tshirts/exchange.sqlite\nADMIN_PASSWORD=%s\n' '$pw' > /etc/tshirts/tshirts.env"
     echo "ORGANIZER PASSWORD: $pw   (stored in /etc/tshirts/tshirts.env in the container)"
   fi
   pct exec "$CTID" -- bash -c 'cat > /etc/systemd/system/tshirts.service <<UNIT
@@ -206,7 +208,7 @@ create() {
   address="$(pct exec "$CTID" -- hostname -I | awk '{print $1}')"
   echo
   echo "T-shirt exchange container $CTID is running at http://$address"
-  echo "Point the reverse proxy for $PUBLIC_URL at http://$address:80. Sign-up page: $PUBLIC_URL/  Organizer: $PUBLIC_URL/admin"
+  echo "On the reverse proxy for saturn.generation-i.com, route $BASE_PATH/ to http://$address:80. Sign-up page: $PUBLIC_URL/  Organizer: $PUBLIC_URL/admin"
   echo "Back up by copying /var/lib/tshirts out of the container (stop the service first for a perfectly consistent copy)."
 }
 

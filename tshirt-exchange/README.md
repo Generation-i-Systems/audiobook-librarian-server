@@ -20,7 +20,7 @@ ADMIN_PASSWORD=choose-one PORT=3000 node server.js     # data in data/exchange.s
 npm test
 ```
 
-Set `TRUST_PROXY=1` behind a reverse proxy so rate limits use `X-Forwarded-For`.
+Set `BASE_PATH=/t-shirt-exchange` to serve under a path prefix. Set `TRUST_PROXY=1` behind a reverse proxy so rate limits use `X-Forwarded-For`.
 
 ## Deploy on Saturn (Proxmox)
 
@@ -28,13 +28,14 @@ On the Proxmox host as root, from this directory:
 
 ```bash
 deploy/saturn-ct.sh -n create        # preview
-PUBLIC_URL=https://tshirts.saturn.generation-i.com deploy/saturn-ct.sh create
+deploy/saturn-ct.sh create          # serves at https://saturn.generation-i.com/t-shirt-exchange
 deploy/saturn-ct.sh update CTID      # after changing the code
 ```
 
 It builds a small Debian 13 container with Node 22 and a systemd service on port 80, prints the organizer
-password once (kept in `/etc/tshirts/tshirts.env`), and tells you the address to point the reverse proxy at.
-Give out `PUBLIC_URL/`. The SQLite database is `/var/lib/tshirts/exchange.sqlite` inside the container.
+password once (kept in `/etc/tshirts/tshirts.env`), and tells you the address to point the reverse proxy at: route `/t-shirt-exchange/` on saturn.generation-i.com to
+`http://<container-ip>:80` (stripping the prefix or not both work). Give out
+`https://saturn.generation-i.com/t-shirt-exchange/`. Change the path with `BASE_PATH`. The SQLite database is `/var/lib/tshirts/exchange.sqlite` inside the container.
 
 ## Privacy notes
 

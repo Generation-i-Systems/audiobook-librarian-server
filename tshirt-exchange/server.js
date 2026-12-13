@@ -17,10 +17,12 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function createApp({ store, adminPassword, trustProxy = false }) {
+function createApp({ store, adminPassword, trustProxy = false, basePath = '' }) {
   if (!adminPassword) {
     throw new Error('ADMIN_PASSWORD is required.');
   }
+  const trimmed = basePath.replace(/^\/+|\/+$/g, '');
+  const base = trimmed ? `/${trimmed}` : '';
   const sessions = new Map();
   const hits = new Map(); // "bucket:ip" -> [timestamps]
 
@@ -228,7 +230,7 @@ function createApp({ store, adminPassword, trustProxy = false }) {
         const sid = crypto.randomBytes(24).toString('base64url');
         sessions.set(sid, Date.now() + SESSION_MS);
         return send(res, 200, { ok: true }, {
-          'Set-Cookie': `sess=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`,
+          'Set-Cookie': `sess=${sid}; HttpOnly; SameSite=Strict; Path=${base || '/'}; Max-Age=${SESSION_MS / 1000}`,
         });
       }
       if (!isAdmin(req)) {
@@ -236,7 +238,7 @@ function createApp({ store, adminPassword, trustProxy = false }) {
       }
       if (method === 'POST' && parts[1] === 'logout') {
         sessions.clear();
-        return send(res, 200, { ok: true }, { 'Set-Cookie': 'sess=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+        return send(res, 200, { ok: true }, { 'Set-Cookie': `sess=; HttpOnly; SameSite=Strict; Path=${base || '/'}; Max-Age=0` });
       }
       if (method === 'GET' && parts[1] === 'state') {
         return send(res, 200, adminState());
@@ -297,6 +299,7 @@ function createApp({ store, adminPassword, trustProxy = false }) {
       return send(res, 404, 'Not found');
     }
     const ext = path.extname(file);
+    const html = ext === '.html' ? fs.readFileSync(file, 'utf8').replace(/__BASE__/g, `${base}/`) : null;
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': ext === '.html' ? 'no-store' : 'no-cache',
@@ -304,6 +307,9 @@ function createApp({ store, adminPassword, trustProxy = false }) {
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
     });
+    if (html !== null) {
+      return res.end(html);
+    }
     return fs.createReadStream(file).pipe(res);
   }
 
@@ -312,6 +318,14 @@ function createApp({ store, adminPassword, trustProxy = false }) {
       const url = new URL(req.url, 'http://x');
       if (url.pathname === '/up') {
         return send(res, 200, 'ok');
+      }
+      // Accept the prefix (proxy passes the full path) or no prefix (proxy strips it).
+      if (base && url.pathname === base) {
+        res.writeHead(301, { Location: `${base}/` });
+        return res.end();
+      }
+      if (base && url.pathname.startsWith(`${base}/`)) {
+        url.pathname = url.pathname.slice(base.length);
       }
       if (url.pathname.startsWith('/api/')) {
         return await api(req, res, url);
@@ -346,6 +360,7 @@ if (require.main === module) {
     store: new Store(dataFile),
     adminPassword: process.env.ADMIN_PASSWORD,
     trustProxy: process.env.TRUST_PROXY === '1',
+    basePath: process.env.BASE_PATH || '',
   });
   app.listen(port, process.env.HOST || '0.0.0.0', () => {
     console.log(`T-shirt exchange listening on :${port}, data in ${dataFile}`);

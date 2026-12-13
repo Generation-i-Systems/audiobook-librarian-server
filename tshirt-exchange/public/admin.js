@@ -37,7 +37,7 @@ function render() {
   const s = state;
   const drawn = Boolean(s.drawn);
   showApp(true);
-  $('signup').textContent = location.origin + '/';
+  $('signup').textContent = document.baseURI;
   $('openState').textContent = s.settings.open ? 'open' : 'closed';
   $('toggleOpen').textContent = s.settings.open ? 'Close registration' : 'Open registration';
   if (document.activeElement !== $('stitle')) { $('stitle').value = s.settings.title; }
@@ -57,7 +57,7 @@ function render() {
     fillSizes(size, s.sizes, p.size);
     const grp = groupSelect(p.groupId, true);
     grp.disabled = drawn;
-    const link = `${location.origin}/me/${p.token}`;
+    const link = new URL(`me/${p.token}`, document.baseURI).href;
     const copy = el('button', { className: 'secondary', textContent: 'Copy link' });
     copy.onclick = async () => {
       try { await navigator.clipboard.writeText(link); copy.textContent = 'Copied'; } catch (e) { prompt('Copy this link', link); }
@@ -73,10 +73,10 @@ function render() {
           body.groupId = grp.value;
         }
       }
-      act(() => api('PUT', `/api/admin/people/${p.id}`, body));
+      act(() => api('PUT', `api/admin/people/${p.id}`, body));
     };
     const del = el('button', { className: 'danger', textContent: 'Remove', disabled: drawn });
-    del.onclick = () => { if (window.confirm(`Remove ${p.name}?`)) { act(() => api('DELETE', `/api/admin/people/${p.id}`)); } };
+    del.onclick = () => { if (window.confirm(`Remove ${p.name}?`)) { act(() => api('DELETE', `api/admin/people/${p.id}`)); } };
     return el('tr', {}, el('td', {}, name), el('td', {}, size), el('td', {}, grp), el('td', {}, copy),
       el('td', {}, save, ' ', del));
   }));
@@ -84,7 +84,7 @@ function render() {
   $('groups').replaceChildren(...s.groups.map((g) => {
     const input = el('input', { value: g.name, maxlength: 60 });
     const b = el('button', { className: 'secondary', textContent: 'Rename' });
-    b.onclick = () => act(() => api('PUT', `/api/admin/groups/${g.id}`, { name: input.value }));
+    b.onclick = () => act(() => api('PUT', `api/admin/groups/${g.id}`, { name: input.value }));
     return el('div', { className: 'row' }, input, el('span', { className: 'muted', textContent: `${g.count} people` }), b);
   }));
 
@@ -99,27 +99,27 @@ function render() {
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    await api('POST', '/api/admin/login', { password: $('pw').value });
+    await api('POST', 'api/admin/login', { password: $('pw').value });
     $('pw').value = '';
-    await act(() => api('GET', '/api/admin/state'));
+    await act(() => api('GET', 'api/admin/state'));
   } catch (err) { showMsg($('msg'), err.message); }
 });
 $('agroup').addEventListener('change', () => $('anew').classList.toggle('hidden', $('agroup').value !== NEW));
 $('add').onclick = () => {
   const g = $('agroup').value;
-  act(() => api('POST', '/api/admin/people', {
+  act(() => api('POST', 'api/admin/people', {
     name: $('aname').value, size: $('asize').value,
     groupId: g && g !== NEW ? g : undefined, groupName: g === NEW || !g ? $('anew').value : undefined,
   }).then((r) => { $('aname').value = ''; $('anew').value = ''; return r; }));
 };
-$('toggleOpen').onclick = () => act(() => api('PUT', '/api/admin/settings', { open: !state.settings.open }));
-$('saveSettings').onclick = () => act(() => api('PUT', '/api/admin/settings', { title: $('stitle').value, info: $('sinfo').value }));
-$('draw').onclick = () => { if (window.confirm('Draw the names now? Registration will close.')) { act(() => api('POST', '/api/admin/draw')); } };
+$('toggleOpen').onclick = () => act(() => api('PUT', 'api/admin/settings', { open: !state.settings.open }));
+$('saveSettings').onclick = () => act(() => api('PUT', 'api/admin/settings', { title: $('stitle').value, info: $('sinfo').value }));
+$('draw').onclick = () => { if (window.confirm('Draw the names now? Registration will close.')) { act(() => api('POST', 'api/admin/draw')); } };
 $('reset').onclick = () => {
   if (window.confirm('Discard the draw? Everyone will be re-matched next time and earlier results are lost.')) {
-    act(() => api('POST', '/api/admin/reset-draw', { confirm: 'RESET' }));
+    act(() => api('POST', 'api/admin/reset-draw', { confirm: 'RESET' }));
   }
 };
-$('logout').onclick = async () => { await api('POST', '/api/admin/logout'); state = null; showApp(false); };
+$('logout').onclick = async () => { await api('POST', 'api/admin/logout'); state = null; showApp(false); };
 
-api('GET', '/api/admin/state').then((s) => { state = s; render(); }).catch(() => showApp(false));
+api('GET', 'api/admin/state').then((s) => { state = s; render(); }).catch(() => showApp(false));

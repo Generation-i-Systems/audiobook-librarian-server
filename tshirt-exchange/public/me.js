@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const API = `/api/me/${location.pathname.split('/').pop()}`;
+const API = `api/me/${location.pathname.split('/').pop()}`;
 
 function render(s) {
   document.title = s.title;

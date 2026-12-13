@@ -4,7 +4,7 @@ const NEW = '__new__';
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const s = await api('GET', '/api/public');
+  const s = await api('GET', 'api/public');
   document.title = s.title;
   $('title').textContent = s.title;
   $('info').textContent = s.info;
@@ -38,13 +38,13 @@ $('form').addEventListener('submit', async (e) => {
     return;
   }
   try {
-    const r = await api('POST', '/api/register', {
+    const r = await api('POST', 'api/register', {
       name: $('name').value,
       size: $('size').value,
       groupId: g === NEW ? undefined : g,
       groupName: g === NEW ? $('newGroup').value : undefined,
     });
-    const url = `${location.origin}/me/${r.token}`;
+    const url = new URL(`me/${r.token}`, document.baseURI).href;
     $('mylink').textContent = url;
     $('mylinkA').href = url;
     $('formCard').classList.add('hidden');

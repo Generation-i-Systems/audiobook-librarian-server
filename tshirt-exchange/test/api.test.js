@@ -145,3 +145,24 @@ test('non-JSON writes are rejected', async () => {
   assert.equal(res.status, 415);
   await new Promise((r) => server.close(r));
 });
+
+test('serves under a base path, with or without the proxy stripping it', async () => {
+  const store = new Store(':memory:');
+  const server = createApp({ store, adminPassword: PASSWORD, basePath: 't-shirt-exchange/' });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const page = await (await fetch(`${root}/t-shirt-exchange/`)).text();
+  assert.match(page, /<base href="\/t-shirt-exchange\/">/);
+  assert.equal((await fetch(`${root}/t-shirt-exchange/app.css`)).status, 200);
+  assert.equal((await fetch(`${root}/t-shirt-exchange/api/public`)).status, 200);
+  assert.equal((await fetch(`${root}/api/public`)).status, 200);
+  const redirect = await fetch(`${root}/t-shirt-exchange`, { redirect: 'manual' });
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get('location'), '/t-shirt-exchange/');
+  const login = await fetch(`${root}/t-shirt-exchange/api/admin/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }),
+  });
+  assert.match(login.headers.get('set-cookie'), /Path=\/t-shirt-exchange;/);
+  await new Promise((r) => server.close(r));
+  store.close();
+});
