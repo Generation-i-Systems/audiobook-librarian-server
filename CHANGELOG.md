@@ -2,7 +2,7 @@
 
 ### Added
 
-- `tshirt-exchange/`: standalone family T-shirt name exchange (sign-up page, private result links, organizer page, draw that never pairs people in the same family group, SQLite storage) with `deploy/saturn-ct.sh` to run it in a Proxmox container on saturn.
+- `tshirt-exchange/`: standalone family T-shirt name exchange (sign-up page, private result links, organizer page, draw that never pairs people in the same family group, SQLite storage) with `deploy/install.sh` to run it as a systemd service on the saturn host at `/t-shirt-exchange`.
 - Proxmox container install (`deploy/proxmox/librarian-ct.sh`, docs in `docs/PROXMOX.md`): creates a Debian 13 container with Caddy, php-fpm and Redis that shares the primary server's database and NFS-backed books, and installs `update` in it. `update` follows a branch, a tag or the newest release tag, runs forward-only migrations after a database dump, and swaps back to the previous build if the new one is not healthy.
 
 ### Fixed
