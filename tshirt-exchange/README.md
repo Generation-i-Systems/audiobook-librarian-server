@@ -33,8 +33,9 @@ deploy/install.sh                    # install; re-run after code changes to upd
 
 It copies the app to `/opt/tshirt-exchange`, keeps the SQLite database in `/var/lib/tshirt-exchange`, writes the
 settings and a generated organizer password (printed once) to `/etc/tshirt-exchange/env`, and starts the
-`tshirt-exchange` service. It then prints a Caddy/nginx snippet: route `/t-shirt-exchange/` on
-saturn.generation-i.com to `127.0.0.1:3100` (stripping the prefix or not both work). Give out
+`tshirt-exchange` service. It then prints the Caddy rule (also in `deploy/Caddyfile.snippet`): add it inside the existing
+`saturn.generation-i.com { }` block, then `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+Give out
 `https://saturn.generation-i.com/t-shirt-exchange/`. Change the path or port with `BASE_PATH` and `PORT`.
 
 ## Privacy notes

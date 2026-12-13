@@ -176,11 +176,16 @@ print_proxy_help() {
   port="$(sed -n 's/^PORT=//p' "$ENV_FILE")"
   cat <<EOF
 
-Running on 127.0.0.1:$port. Add this to the web server for saturn.generation-i.com, then reload it:
+Running on 127.0.0.1:$port. Add a rule to the Caddyfile for saturn.generation-i.com:
 
-  Caddy:   handle ${base}/* { reverse_proxy 127.0.0.1:$port }
-           redir ${base} ${base}/
-  nginx:   location ${base}/ { proxy_pass http://127.0.0.1:$port; proxy_set_header X-Forwarded-For \$remote_addr; }
+  Caddy (inside the saturn.generation-i.com { } block; also in deploy/Caddyfile.snippet):
+
+      @tshirt path ${base} ${base}/*
+      handle @tshirt {
+          reverse_proxy 127.0.0.1:$port
+      }
+
+  then: caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
 
 Share: https://saturn.generation-i.com${base}/     Organizer: https://saturn.generation-i.com${base}/admin
 Logs:  journalctl -u tshirt-exchange     Data: $DATA_DIR/exchange.sqlite (copy it to back up)
