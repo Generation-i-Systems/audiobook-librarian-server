@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>My T-Shirt Exchange</title><link rel="stylesheet" href="/app.css"></head>
+<body><main>
+<h1 id="title"></h1>
+<p>Hi <strong id="who"></strong> <span class="muted">(<span id="grp"></span>)</span></p>
+<div class="card" id="waiting"><h2>Waiting for the draw</h2><p class="muted" id="info"></p></div>
+<div class="card hidden" id="result">
+  <h2>Your person is…</h2>
+  <div class="big" id="rname"></div>
+  <p>Shirt size: <strong id="rsize"></strong></p>
+  <p class="muted">Keep it secret!</p>
+</div>
+<div class="card">
+  <h2>My details</h2>
+  <label for="name">Name</label><input id="name" maxlength="80">
+  <label for="size">Shirt size</label><select id="size"></select>
+  <p><button id="save">Save</button></p>
+  <div id="msg" class="msg"></div>
+</div>
+</main>
+<script src="/common.js"></script><script src="/me.js"></script></body></html>

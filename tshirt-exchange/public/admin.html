@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Organizer</title><link rel="stylesheet" href="/app.css"></head>
+<body><main class="wide">
+<h1>Organizer</h1>
+<div class="card" id="login"><form id="loginForm"><label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password"><p><button>Sign in</button></p></form></div>
+<div id="app" class="hidden">
+  <div class="card"><h2>Share this sign-up link</h2><div class="linkbox" id="signup"></div>
+    <p class="muted">Registration: <strong id="openState"></strong> <button class="secondary" id="toggleOpen"></button></p></div>
+  <div class="card"><h2>Page text</h2>
+    <label for="stitle">Title</label><input id="stitle" maxlength="100">
+    <label for="sinfo">Message shown on the sign-up page</label><textarea id="sinfo" rows="3" maxlength="1000"></textarea>
+    <p><button id="saveSettings">Save text</button></p></div>
+  <div class="card"><h2>Add someone</h2>
+    <div class="row"><input id="aname" placeholder="Name" maxlength="80"><select id="asize"></select>
+      <select id="agroup"></select><input id="anew" class="hidden" placeholder="New group name" maxlength="60">
+      <button id="add">Add</button></div></div>
+  <div class="card"><h2>People (<span id="n">0</span>)</h2>
+    <div class="tally" id="tally"></div>
+    <table><thead><tr><th>Name</th><th>Size</th><th>Group</th><th>Private link</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div class="card"><h2>Family groups</h2><div id="groups"></div></div>
+  <div class="card"><h2>The draw</h2><p id="drawInfo"></p>
+    <p class="muted">Nobody, including you, sees who drew whom here. Each person opens their own link.</p>
+    <button id="draw">Draw names</button> <button id="reset" class="danger hidden">Discard draw</button></div>
+  <p><button class="secondary" id="logout">Sign out</button></p>
+</div>
+<div id="msg" class="msg"></div>
+</main><script src="/common.js"></script><script src="/admin.js"></script></body></html>

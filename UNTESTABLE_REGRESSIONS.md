@@ -556,6 +556,8 @@ about whether the image actually builds, boots, serves traffic, or persists data
   the health-check rollback. Verify on the host with `librarian-ct.sh -n create`, then a real create, `update
   --check`, `update --release`, and `update --rollback`.
 
+- **T-shirt exchange app** (`tshirt-exchange/`, a standalone Node app, not part of the Laravel server) - API and draw logic are tested in-process, but not provable locally: the browser pages (`public/*.js`, CSP `script-src 'self'`, clipboard copy, `window.prompt`/`confirm` flows; only a one-off Playwright smoke run was done), `deploy/saturn-ct.sh` against a real Proxmox host (container creation, NodeSource Node 22 install, systemd unit with `ProtectSystem=strict`, port 80 binding), and the reverse proxy forwarding `X-Forwarded-For` for rate limiting. `node:sqlite` needs Node 22.13+ and is still flagged experimental upstream.
+
 ---
 
 ## Adding New Items

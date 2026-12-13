@@ -790,3 +790,7 @@ Update the add user screen to support setting tag filters while creating and to 
 ## 2026-12-11: proxmox container install
 
 The server can already deploy to docker. Follow the inkyard project's Proxmox implementation to add Proxmox support with a community-scripts-style script: install the server as a new container on the pve host (books.saturn.generation-i.com) that can be updated like public-script containers from a release, a tag or a branch, and that will cluster with the local server. Decision: for now use the local database and the host NFS mounts for books; application-layer sync comes later.
+
+## 2026-12-13: t-shirt name exchange
+
+Build a web app to run a family name exchange for T-shirts. Allow smaller family groups that don't get each other's names. Allow people to register or admins to register the names and sizes. Make it a project that is hosted on Saturn as a page that I can give out to register. Follow-up: store with a sqlite db.
