@@ -3442,16 +3442,56 @@
                     "name": {
                         "type": "string"
                     },
+                    "description": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "List-level comment"
+                    },
+                    "sort_mode": {
+                        "type": "string",
+                        "enum": [
+                            "added",
+                            "title",
+                            "author",
+                            "manual"
+                        ],
+                        "description": "Set by the owner; everyone sees the same order"
+                    },
                     "is_default": {
                         "type": "boolean"
                     },
                     "created_at": {
-                        "type": "integer",
-                        "description": "Epoch milliseconds"
+                        "type": "integer"
                     },
                     "updated_at": {
+                        "type": "integer"
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                        ],
+                        "description": "The signed-in user's role on this list"
+                    },
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "shared": {
+                        "type": "boolean"
+                    },
+                    "member_count": {
                         "type": "integer",
-                        "description": "Epoch milliseconds"
+                        "description": "Accepted members, not counting the owner"
                     }
                 }
             },
@@ -3462,8 +3502,178 @@
                         "type": "integer"
                     },
                     "added_at": {
+                        "type": "integer"
+                    },
+                    "position": {
                         "type": "integer",
-                        "description": "Epoch milliseconds"
+                        "description": "Order used when the list's sort_mode is manual"
+                    },
+                    "note": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Open note on this book"
+                    },
+                    "added_by": {
+                        "allOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "id": {
+                                        "type": "integer"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "updated_at": {
+                        "type": "integer",
+                        "nullable": true
+                    }
+                }
+            },
+            "UserListMember": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                        ]
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "pending",
+                            "accepted"
+                        ]
+                    },
+                    "invited_via": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "notification",
+                            "code",
+                            "qr"
+                        ]
+                    },
+                    "created_at": {
+                        "type": "integer"
+                    },
+                    "accepted_at": {
+                        "type": "integer",
+                        "nullable": true
+                    }
+                }
+            },
+            "UserListPendingShare": {
+                "type": "object",
+                "properties": {
+                    "list_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "editor",
+                            "viewer"
+                        ]
+                    },
+                    "invited_via": {
+                        "type": "string",
+                        "enum": [
+                            "notification",
+                            "code",
+                            "qr"
+                        ]
+                    },
+                    "invited_at": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "UserListInvite": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "8 characters, case-insensitive"
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "editor",
+                            "viewer"
+                        ]
+                    },
+                    "expires_at": {
+                        "type": "integer",
+                        "description": "Epoch milliseconds; codes last 7 days"
+                    },
+                    "use_count": {
+                        "type": "integer"
+                    },
+                    "created_at": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "UserListPreview": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "book_count": {
+                        "type": "integer"
+                    },
+                    "member_count": {
+                        "type": "integer"
                     }
                 }
             },
@@ -21951,10 +22161,16 @@
         },
         "/lists": {
             "get": {
-                "tags": ["Lists"],
-                "summary": "List the user's book lists",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "List the user's lists, lists shared with them, and shares waiting to be accepted",
                 "operationId": "listUserLists",
-                "security": [{ "BearerAuth": [] }],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Lists",
@@ -21965,35 +22181,80 @@
                                     "properties": {
                                         "lists": {
                                             "type": "array",
-                                            "items": { "$ref": "#/components/schemas/UserList" }
+                                            "items": {
+                                                "$ref": "#/components/schemas/UserList"
+                                            }
+                                        },
+                                        "pending_shares": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/UserListPendingShare"
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     },
-                    "401": { "$ref": "#/components/responses/Unauthorized" }
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    }
                 }
             },
             "post": {
-                "tags": ["Lists"],
+                "tags": [
+                    "Lists"
+                ],
                 "summary": "Create a book list, or update it if string_id already exists",
                 "operationId": "createUserList",
-                "security": [{ "BearerAuth": [] }],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": ["string_id", "name", "created_at", "updated_at"],
                                 "properties": {
-                                    "string_id": { "type": "string", "format": "uuid" },
-                                    "name": { "type": "string" },
-                                    "is_default": { "type": "boolean" },
-                                    "created_at": { "type": "integer" },
-                                    "updated_at": { "type": "integer" }
-                                }
+                                    "string_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "sort_mode": {
+                                        "type": "string",
+                                        "enum": [
+                                            "added",
+                                            "title",
+                                            "author",
+                                            "manual"
+                                        ]
+                                    },
+                                    "is_default": {
+                                        "type": "boolean"
+                                    },
+                                    "created_at": {
+                                        "type": "integer"
+                                    },
+                                    "updated_at": {
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "string_id",
+                                    "name",
+                                    "created_at",
+                                    "updated_at"
+                                ]
                             }
                         }
                     }
@@ -22005,21 +22266,31 @@
                             "application/json": {
                                 "schema": {
                                     "type": "object",
-                                    "properties": { "list": { "$ref": "#/components/schemas/UserList" } }
+                                    "properties": {
+                                        "list": {
+                                            "$ref": "#/components/schemas/UserList"
+                                        }
+                                    }
                                 }
                             }
                         }
                     },
-                    "401": { "$ref": "#/components/responses/Unauthorized" },
-                    "422": { "$ref": "#/components/responses/ValidationError" }
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
                 }
             }
         },
         "/lists/{list}": {
             "patch": {
-                "tags": ["Lists"],
-                "summary": "Rename a book list",
-                "operationId": "renameUserList",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: rename a list, set its comment or sort mode",
+                "operationId": "updateUserList",
                 "security": [
                     {
                         "BearerAuth": []
@@ -22042,10 +22313,22 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": ["name"],
                                 "properties": {
                                     "name": {
                                         "type": "string"
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "sort_mode": {
+                                        "type": "string",
+                                        "enum": [
+                                            "added",
+                                            "title",
+                                            "author",
+                                            "manual"
+                                        ]
                                     }
                                 }
                             }
@@ -22054,7 +22337,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "List renamed",
+                        "description": "List updated",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -22072,7 +22355,7 @@
                         "$ref": "#/components/responses/Unauthorized"
                     },
                     "403": {
-                        "description": "Forbidden - not the owner"
+                        "description": "Forbidden - not allowed for your role on this list"
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
@@ -22083,8 +22366,10 @@
                 }
             },
             "delete": {
-                "tags": ["Lists"],
-                "summary": "Delete a book list",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: delete a list with its items, members and codes",
                 "operationId": "deleteUserList",
                 "security": [
                     {
@@ -22117,7 +22402,7 @@
                         "$ref": "#/components/responses/Unauthorized"
                     },
                     "403": {
-                        "description": "Forbidden - not the owner"
+                        "description": "Forbidden - not allowed for your role on this list"
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
@@ -22127,12 +22412,26 @@
         },
         "/lists/{list}/items": {
             "get": {
-                "tags": ["Lists"],
-                "summary": "List the books in a list",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "List the books in a list (manual order when sort_mode is manual, otherwise newest first)",
                 "operationId": "listUserListItems",
-                "security": [{ "BearerAuth": [] }],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "parameters": [
-                    { "name": "list", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
                 ],
                 "responses": {
                     "200": {
@@ -22144,25 +22443,47 @@
                                     "properties": {
                                         "items": {
                                             "type": "array",
-                                            "items": { "$ref": "#/components/schemas/UserListItem" }
+                                            "items": {
+                                                "$ref": "#/components/schemas/UserListItem"
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     },
-                    "401": { "$ref": "#/components/responses/Unauthorized" },
-                    "403": { "description": "Forbidden - not the owner" },
-                    "404": { "$ref": "#/components/responses/NotFound" }
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
                 }
             },
             "post": {
-                "tags": ["Lists"],
-                "summary": "Add a book to a list, or refresh added_at if already present",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner or editor: add a book, or refresh it if already present",
                 "operationId": "addUserListItem",
-                "security": [{ "BearerAuth": [] }],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "parameters": [
-                    { "name": "list", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
                 ],
                 "requestBody": {
                     "required": true,
@@ -22170,38 +22491,142 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": ["book_id", "added_at"],
                                 "properties": {
-                                    "book_id": { "type": "integer" },
-                                    "added_at": { "type": "integer" }
-                                }
+                                    "book_id": {
+                                        "type": "integer"
+                                    },
+                                    "added_at": {
+                                        "type": "integer"
+                                    },
+                                    "note": {
+                                        "type": "string",
+                                        "nullable": true
+                                    }
+                                },
+                                "required": [
+                                    "book_id",
+                                    "added_at"
+                                ]
                             }
                         }
                     }
                 },
                 "responses": {
                     "201": {
-                        "description": "Item added",
+                        "description": "Item added; new books go to the end of the manual order",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "type": "object",
-                                    "properties": { "item": { "$ref": "#/components/schemas/UserListItem" } }
+                                    "properties": {
+                                        "item": {
+                                            "$ref": "#/components/schemas/UserListItem"
+                                        }
+                                    }
                                 }
                             }
                         }
                     },
-                    "401": { "$ref": "#/components/responses/Unauthorized" },
-                    "403": { "description": "Forbidden - not the owner" },
-                    "404": { "$ref": "#/components/responses/NotFound" },
-                    "422": { "$ref": "#/components/responses/ValidationError" }
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
                 }
             }
         },
         "/lists/{list}/items/{bookId}": {
+            "patch": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner or editor: set or clear the note on a book",
+                "operationId": "updateUserListItem",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "bookId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "note": {
+                                        "type": "string",
+                                        "nullable": true
+                                    }
+                                },
+                                "required": [
+                                    "note"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Item updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "item": {
+                                            "$ref": "#/components/schemas/UserListItem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            },
             "delete": {
-                "tags": ["Lists"],
-                "summary": "Remove a book from a list",
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner or editor: remove a book from a list",
                 "operationId": "removeUserListItem",
                 "security": [
                     {
@@ -22242,10 +22667,818 @@
                         "$ref": "#/components/responses/Unauthorized"
                     },
                     "403": {
-                        "description": "Forbidden - not the owner"
+                        "description": "Forbidden - not allowed for your role on this list"
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/reorder": {
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner or editor: put the listed books first in this order (manual sort mode only)",
+                "operationId": "reorderUserList",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "book_ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "integer"
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "book_ids"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Reordered",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/shares": {
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: send a pending share to a user and notify them (type list_share). A recipient who blocked the owner looks like success but nothing is recorded",
+                "operationId": "shareUserList",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "user_id": {
+                                        "type": "integer"
+                                    },
+                                    "role": {
+                                        "type": "string",
+                                        "enum": [
+                                            "editor",
+                                            "viewer"
+                                        ],
+                                        "default": "editor"
+                                    }
+                                },
+                                "required": [
+                                    "user_id"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Share sent",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "member": {
+                                            "$ref": "#/components/schemas/UserListMember"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "Already shared with that user",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "member": {
+                                            "$ref": "#/components/schemas/UserListMember"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/members": {
+            "get": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner first; the owner also sees people who have not accepted yet",
+                "operationId": "listUserListMembers",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Members",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "members": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/UserListMember"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/members/{userId}": {
+            "patch": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: make a member an editor or view-only",
+                "operationId": "updateUserListMember",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "role": {
+                                        "type": "string",
+                                        "enum": [
+                                            "editor",
+                                            "viewer"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "role"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Member updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "member": {
+                                            "$ref": "#/components/schemas/UserListMember"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "The owner removes anyone; a member removes themselves to leave",
+                "operationId": "removeUserListMember",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Member removed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/accept": {
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Accept a pending share",
+                "operationId": "acceptUserListShare",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Accepted",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "list": {
+                                            "$ref": "#/components/schemas/UserList"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Already a member"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/decline": {
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Decline a pending share, optionally blocking the person who sent it",
+                "operationId": "declineUserListShare",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "block": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Declined",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Already a member; leave instead"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/invites": {
+            "get": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: the list's live short codes",
+                "operationId": "listUserListInvites",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Codes",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "invites": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/UserListInvite"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: mint a short code, valid 7 days, reusable, shown as text or inside a QR code (ablibrarian://list?code=...&apiUrl=...)",
+                "operationId": "createUserListInvite",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "role": {
+                                        "type": "string",
+                                        "enum": [
+                                            "editor",
+                                            "viewer"
+                                        ],
+                                        "default": "editor"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Code created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "invite": {
+                                            "$ref": "#/components/schemas/UserListInvite"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/lists/{list}/invites/{code}": {
+            "delete": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Owner only: revoke a short code",
+                "operationId": "revokeUserListInvite",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "code",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Revoked",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/lists/join/{code}": {
+            "get": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Preview the list a code opens, without joining. Rate limited",
+                "operationId": "previewUserListCode",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "code",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Preview",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "list": {
+                                            "$ref": "#/components/schemas/UserListPreview"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "description": "Unknown code, or the owner cannot be reached by this user"
+                    },
+                    "410": {
+                        "description": "Expired or revoked"
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Lists"
+                ],
+                "summary": "Ask to join with a code; creates a pending share the person must still accept. Rate limited",
+                "operationId": "redeemUserListCode",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "code",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "via": {
+                                        "type": "string",
+                                        "enum": [
+                                            "code",
+                                            "qr"
+                                        ],
+                                        "default": "code"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Pending share created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "pending"
+                                            ]
+                                        },
+                                        "list": {
+                                            "$ref": "#/components/schemas/UserListPreview"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "Already pending or already a member",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "pending",
+                                                "member"
+                                            ]
+                                        },
+                                        "list": {
+                                            "$ref": "#/components/schemas/UserListPreview"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden - not allowed for your role on this list, or community features are off"
+                    },
+                    "404": {
+                        "description": "Unknown code"
+                    },
+                    "410": {
+                        "description": "Expired or revoked"
+                    },
+                    "422": {
+                        "description": "The owner cannot redeem their own code"
                     }
                 }
             }

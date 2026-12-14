@@ -49,6 +49,7 @@ use App\Http\Controllers\Api\ListeningGoalController;
 use App\Http\Controllers\Api\BlockedEntityController;
 use App\Http\Controllers\Api\PlaylistController;
 use App\Http\Controllers\Api\UserListController;
+use App\Http\Controllers\Api\UserListSharingController;
 use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Controllers\Api\ThemeController;
 use App\Http\Controllers\Api\TranscriptionController;
@@ -134,7 +135,9 @@ Route::prefix('v1')->group(function () {
             Route::delete('/{list}', [UserListController::class, 'destroy']);
             Route::get('/{list}/items', [UserListController::class, 'items']);
             Route::post('/{list}/items', [UserListController::class, 'addItem']);
+            Route::patch('/{list}/items/{bookId}', [UserListController::class, 'updateItem']);
             Route::delete('/{list}/items/{bookId}', [UserListController::class, 'removeItem']);
+            Route::post('/{list}/reorder', [UserListController::class, 'reorder']);
         });
 
         // Blocked books/authors/series/tags (hidden from browse/search/discovery/library)
@@ -411,6 +414,25 @@ Route::prefix('v1')->group(function () {
                 Route::put('/settings', [CommunityController::class, 'updateSettings']);
                 Route::put('/members/{member}/family-only', [CommunityController::class, 'setFamilyOnly'])
                     ->whereNumber('member');
+            });
+
+            // Sharing book lists with other users (pending share, short code / QR, accept or decline)
+            Route::prefix('lists')->group(function () {
+                Route::middleware('throttle:30,1')->group(function () {
+                    Route::get('/join/{code}', [UserListSharingController::class, 'preview']);
+                    Route::post('/join/{code}', [UserListSharingController::class, 'redeem']);
+                });
+                Route::post('/{list}/shares', [UserListSharingController::class, 'share']);
+                Route::get('/{list}/members', [UserListSharingController::class, 'members']);
+                Route::patch('/{list}/members/{userId}', [UserListSharingController::class, 'updateMember'])
+                    ->whereNumber('userId');
+                Route::delete('/{list}/members/{userId}', [UserListSharingController::class, 'removeMember'])
+                    ->whereNumber('userId');
+                Route::post('/{list}/accept', [UserListSharingController::class, 'accept']);
+                Route::post('/{list}/decline', [UserListSharingController::class, 'decline']);
+                Route::get('/{list}/invites', [UserListSharingController::class, 'invites']);
+                Route::post('/{list}/invites', [UserListSharingController::class, 'createInvite']);
+                Route::delete('/{list}/invites/{code}', [UserListSharingController::class, 'revokeInvite']);
             });
 
             Route::prefix('notifications')->group(function () {

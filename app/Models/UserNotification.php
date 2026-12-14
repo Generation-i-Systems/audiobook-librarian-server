@@ -32,6 +32,7 @@ class UserNotification extends Model
     public const TYPE_RECOMMENDATION = 'recommendation';
     public const TYPE_RECOMMENDATION_REACTION = 'recommendation_reaction';
     public const TYPE_RECOMMENDATION_REPLY = 'recommendation_reply';
+    public const TYPE_LIST_SHARE = 'list_share';
 
     protected $fillable = [
         'user_id',

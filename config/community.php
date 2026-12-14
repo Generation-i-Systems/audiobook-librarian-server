@@ -32,5 +32,6 @@ return [
         'recommendation' => 'show',
         'recommendation_reaction' => 'show',
         'recommendation_reply' => 'show',
+        'list_share' => 'show',
     ],
 ];
