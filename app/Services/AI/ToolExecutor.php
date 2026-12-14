@@ -985,7 +985,7 @@ class ToolExecutor
             'success' => true,
             'issues' => $issues,
             'summary' => [
-                'total_issues' => array_sum(array_map(fn ($cat) => is_array($cat) ? count($cat) : 0, $issues)),
+                'total_issues' => array_sum(array_map(fn ($cat) => count($cat), $issues)),
             ],
         ];
     }

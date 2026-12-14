@@ -140,7 +140,7 @@ class BookImportController extends Controller
 
                 if (isset($validated['genre_path'])) {
                     $genrePath = $validated['genre_path'];
-                } elseif (!empty($validated['genre']) && is_array($validated['genre'])) {
+                } elseif (is_array($validated['genre'])) {
                     $genrePath = $validated['genre'][0];
                 } else {
                     $genrePath = 'Other';
@@ -172,15 +172,11 @@ class BookImportController extends Controller
 
             // Resolve and attach IDs for authors, narrators, and genres
             try {
-                if (!empty($validated['author'])) {
-                    $validated['authors'] = $this->documentStoreService->findOrCreateMany('authors', $validated['author']);
-                }
+                $validated['authors'] = $this->documentStoreService->findOrCreateMany('authors', $validated['author']);
                 if (!empty($validated['narrator']) && is_array($validated['narrator'])) {
                     $validated['narrators'] = $this->documentStoreService->findOrCreateMany('narrators', $validated['narrator']);
                 }
-                if (!empty($validated['genre'])) {
-                    $validated['genres'] = $this->documentStoreService->findOrCreateMany('genres', $validated['genre']);
-                }
+                $validated['genres'] = $this->documentStoreService->findOrCreateMany('genres', $validated['genre']);
             } catch (\Throwable $e) {
                 Log::warning('BookImportController@processImport: findOrCreateMany failed', ['error' => $e->getMessage()]);
             }

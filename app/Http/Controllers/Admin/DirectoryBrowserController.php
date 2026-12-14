@@ -157,7 +157,7 @@ class DirectoryBrowserController extends Controller
             }
         }
 
-        return $hasAudioFiles && !$hasSubDirectories;
+        return $hasAudioFiles;
     }
 
     private function scanDirectory($path)

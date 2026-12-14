@@ -1750,7 +1750,7 @@ class BookImportService
         $includeTitle = $options['include_title'] ?? false;
 
         // Extract basic metadata values
-        $authors = is_array($metadata['author'] ?? []) ? $metadata['author'] : (array) ($metadata['author'] ?? []);
+        $authors = (array) ($metadata['author'] ?? []);
         $author = $this->formatAuthorsForDirectory($authors);
 
         $genreData = $metadata['genre'] ?? 'Unknown';
@@ -7334,6 +7334,14 @@ class BookImportService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function getMultiBookSharedOverrides(): array
+    {
+        return $this->multiBookSharedOverrides;
+    }
+
+    /**
      * Process multi-book directory by splitting into individual books
      */
     public function processMultiBookSplit(
@@ -7372,7 +7380,7 @@ class BookImportService
                 continue;
             }
 
-            $sharedOverrides = $this->multiBookSharedOverrides;
+            $sharedOverrides = $this->getMultiBookSharedOverrides();
             $sharedOverrideAuthor = $this->getMultiBookSharedOverride('author');
             $sharedOverrideNarrator = $this->getMultiBookSharedOverride('narrator');
 

@@ -760,7 +760,6 @@ class BadgeService
 
             if (
                 $anniversaryMonthDay !== null
-                && $firstListeningYear !== null
                 && $date->year > $firstListeningYear
                 && $date->format('m-d') === $anniversaryMonthDay
             ) {
