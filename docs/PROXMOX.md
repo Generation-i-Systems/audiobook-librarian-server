@@ -26,10 +26,18 @@ Inside the container (or `pct exec CTID -- update`):
 | `update --branch NAME` | follow a branch |
 | `update --tag NAME` | deploy one tag |
 | `update --release [TAG]` | newest `vMAJOR.MINOR.PATCH` tag (pre-releases are skipped), or the named release tag |
+| `update --auto-update` / `--no-auto-update` | start / stop the timer that deploys new commits of the channel on its own |
+| `update --auto` | what that timer runs: like `update`, but skips a commit that already failed to deploy |
 | `update --check` / `--status` | is an update available / what is deployed |
 | `update --rollback` | swap back to the previous build (the database is not rolled back) |
 | `update --force`, `--no-migrate` | rebuild the same commit / skip migrations for this run |
 | `update -n`, `-v` | dry run / more detail |
+
+Automatic deploys: `update --release --auto-update` makes the container follow release tags and enables
+`librarian-update.timer`, which runs `update --auto` every 10 minutes (ten minutes after boot at the earliest). Tags are
+cut by the Release workflow when `develop` is merged into `main` ([RELEASING.md](RELEASING.md)). The timer only
+pulls from GitHub, so nothing needs to reach the container. `update --status` shows `auto: on (timer)`; follow
+a run with `journalctl -u librarian-update`.
 
 The container clones the repository over SSH with a read-only deploy key it generates; `create` prints the public
 key and waits until it is added on GitHub. Releases are tags, so no API token is needed.

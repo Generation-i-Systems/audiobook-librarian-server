@@ -19,6 +19,7 @@
 #   BOOKS_CT_PATH [/media/audiobooks]         where it appears inside; keep it equal to the primary server's path
 #   DB_HOST [required]  DB_PORT [3306]  DB_DATABASE DB_USERNAME DB_PASSWORD   (default: from ENV_SEED)
 #   ENV_SEED [none]   a .env file (for example the primary server's) to copy API keys and settings from
+#   AUTO_UPDATE [0]       deploy new commits of the channel automatically (a timer runs update --auto every 10 minutes)
 #   ENABLE_SCHEDULER [0]  run the Laravel scheduler here; keep it 0 while another server shares the database
 #
 # The container shares the database of the primary server, so DB_HOST must be reachable from it. The books
@@ -48,6 +49,7 @@ DB_HOST="${DB_HOST:-}"
 DB_PORT="${DB_PORT:-3306}"
 ENV_SEED="${ENV_SEED:-}"
 ENABLE_SCHEDULER="${ENABLE_SCHEDULER:-0}"
+AUTO_UPDATE="${AUTO_UPDATE:-0}"
 DEPLOY_KEY=/root/.ssh/librarian_deploy
 WEB_UID=33
 AUDIO_GID=29
@@ -328,7 +330,7 @@ write_environment() {
     rm -f "$file"
     pct exec "$CTID" -- bash -c 'chown root:www-data /etc/librarian/librarian.env && chmod 640 /etc/librarian/librarian.env'
   fi
-  pct exec "$CTID" -- bash -c "printf 'REF_KIND=branch\nREF_NAME=main\nENABLE_QUEUE=1\nENABLE_SCHEDULER=$ENABLE_SCHEDULER\n' >/etc/librarian/update.conf"
+  pct exec "$CTID" -- bash -c "printf 'REF_KIND=branch\nREF_NAME=main\nENABLE_QUEUE=1\nENABLE_SCHEDULER=$ENABLE_SCHEDULER\nAUTO_UPDATE=$AUTO_UPDATE\n' >/etc/librarian/update.conf"
 }
 
 create() {

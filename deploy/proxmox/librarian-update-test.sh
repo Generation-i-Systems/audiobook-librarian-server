@@ -81,12 +81,24 @@ parse_args --dry-run --verbose=3 --no-migrate
 set +x
 expect "--dry-run, --verbose=N and --no-migrate" "1 3 1" "$DRY_RUN $VERBOSE $SKIP_MIGRATE"
 DRY_RUN=0
+VERBOSE=0
+set +x
+
+parse_args --auto-update --auto
+expect "--auto-update and --auto" "1 1" "$AUTO_UPDATE $AUTO"
+parse_args --no-auto-update
+expect "--no-auto-update" "0" "$AUTO_UPDATE"
 
 load_config
 expect "default channel" "branch main" "$REF_KIND $REF_NAME"
 REF_KIND=release REF_NAME=v1.2.0 save_config
 load_config
 expect "channel is remembered" "release v1.2.0" "$REF_KIND $REF_NAME"
+
+expect "auto-update is off by default" "0" "$AUTO_UPDATE"
+AUTO_UPDATE=1 save_config
+load_config
+expect "auto-update is remembered" "1" "$AUTO_UPDATE"
 
 printf "DB_PASSWORD='s3 cret'\nDB_HOST=db.example\n" >"$LIBRARIAN_ENV_FILE"
 expect "env_value strips quotes" "s3 cret" "$(env_value DB_PASSWORD)"

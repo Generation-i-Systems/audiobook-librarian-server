@@ -1,0 +1,10 @@
+# Deploys the newest build of the remembered channel (managed by librarian-update).
+[Unit]
+Description=Audiobook Librarian update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/librarian-update.lock /usr/local/bin/librarian-update --auto
+TimeoutStartSec=3600

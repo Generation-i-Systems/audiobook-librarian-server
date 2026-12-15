@@ -5,6 +5,8 @@
 #   librarian-update --branch NAME     follow a branch
 #   librarian-update --tag NAME        deploy one tag
 #   librarian-update --release [TAG]   deploy the newest vMAJOR.MINOR.PATCH tag, or the named release tag
+#   librarian-update --auto            what the timer runs: follow the channel, skip a commit that already failed
+#   librarian-update --auto-update     remember to deploy new commits of the channel by timer (--no-auto-update stops)
 #   librarian-update --check           report whether an update is available
 #   librarian-update --status          show what is deployed
 #   librarian-update --rollback        switch back to the previous build (the database is not rolled back)
@@ -33,6 +35,7 @@ WEB_USER=www-data
 KEEP_RELEASES=3
 KEEP_BACKUPS=5
 SELF_PATH="deploy/proxmox/librarian-update"
+FAILED_MARK="$BASE/auto-failed-commit"
 RELEASE_TAG_PATTERN='^v[0-9]+(\.[0-9]+)*$'
 
 DRY_RUN=0
@@ -63,7 +66,7 @@ run() {
 }
 
 usage() {
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 latest_release_tag() {
@@ -99,6 +102,7 @@ parse_args() {
   ACTION=update
   FORCE=0
   SKIP_MIGRATE=0
+  AUTO=0
   while (($#)); do
     case "$1" in
       --branch) REF_KIND=branch; REF_NAME="${2:?--branch needs a name}"; shift 2 ;;
@@ -116,6 +120,9 @@ parse_args() {
       --check) ACTION=check; shift ;;
       --status) ACTION=status; shift ;;
       --rollback) ACTION=rollback; shift ;;
+      --auto) AUTO=1; shift ;;
+      --auto-update) AUTO_UPDATE=1; shift ;;
+      --no-auto-update) AUTO_UPDATE=0; shift ;;
       --force) FORCE=1; shift ;;
       --no-migrate) SKIP_MIGRATE=1; shift ;;
       -n | --dry-run) DRY_RUN=1; shift ;;
@@ -138,6 +145,7 @@ load_config() {
   REF_NAME=main
   ENABLE_QUEUE=1
   ENABLE_SCHEDULER=0
+  AUTO_UPDATE=0
   # shellcheck disable=SC1090
   [[ -f "$CONF" ]] && . "$CONF"
   return 0
@@ -146,8 +154,8 @@ load_config() {
 save_config() {
   ((DRY_RUN)) && return 0
   install -d "$(dirname "$CONF")"
-  printf 'REF_KIND=%s\nREF_NAME=%s\nENABLE_QUEUE=%s\nENABLE_SCHEDULER=%s\n' \
-    "$REF_KIND" "$REF_NAME" "$ENABLE_QUEUE" "$ENABLE_SCHEDULER" >"$CONF"
+  printf 'REF_KIND=%s\nREF_NAME=%s\nENABLE_QUEUE=%s\nENABLE_SCHEDULER=%s\nAUTO_UPDATE=%s\n' \
+    "$REF_KIND" "$REF_NAME" "$ENABLE_QUEUE" "$ENABLE_SCHEDULER" "$AUTO_UPDATE" >"$CONF"
 }
 
 env_value() {
@@ -209,6 +217,8 @@ install_managed_files() {
   for conf_d in /etc/php/*/fpm/conf.d /etc/php/*/cli/conf.d; do
     [[ -d "$conf_d" ]] && run install -m 644 "$dir/php.ini" "$conf_d/99-librarian.ini"
   done
+  run install -m 644 "$dir/librarian-update.service" /etc/systemd/system/librarian-update.service
+  run install -m 644 "$dir/librarian-update.timer" /etc/systemd/system/librarian-update.timer
   run install -d /etc/caddy
   if ((DRY_RUN)); then
     echo "[dry-run] install the Caddyfile with php socket $socket"
@@ -332,6 +342,14 @@ point_current_at() {
   run mv -T "$CURRENT.new" "$CURRENT"
 }
 
+apply_auto_update() {
+  if [[ "$AUTO_UPDATE" == 1 ]]; then
+    run systemctl enable --quiet --now librarian-update.timer
+  else
+    run systemctl disable --quiet --now librarian-update.timer 2>/dev/null || true
+  fi
+}
+
 apply_service_state() {
   local unit enabled
   for unit in queue scheduler; do
@@ -395,6 +413,7 @@ switch_to() {
 
 do_status() {
   echo "channel:    $REF_KIND $REF_NAME"
+  echo "auto:       $([[ $AUTO_UPDATE == 1 ]] && echo "on (timer)" || echo off)"
   echo "queue:      $([[ $ENABLE_QUEUE == 1 ]] && echo on || echo off)   scheduler: $([[ $ENABLE_SCHEDULER == 1 ]] && echo on || echo off)"
   if [[ -f "$CURRENT/VERSION" ]]; then
     sed 's/^/deployed:   /' "$CURRENT/VERSION"
@@ -421,14 +440,26 @@ do_rollback() {
   switch_to "$id" || die "rollback target did not become healthy"
 }
 
+record_auto_failure() {
+  local status=$?
+  ((status != 0 && AUTO && !DRY_RUN)) && printf '%s\n' "$COMMIT" >"$FAILED_MARK"
+  return 0
+}
+
 do_update() {
   local id dir
   fetch_origin
   resolve_ref
+  if ((AUTO)) && [[ -f "$FAILED_MARK" && "$(cat "$FAILED_MARK")" == "$COMMIT" ]]; then
+    log "Skipping $LABEL (${COMMIT:0:10}): it already failed; deploy it by hand with --force, or publish a newer release"
+    return 0
+  fi
+  trap record_auto_failure EXIT
   refresh_updater
   if [[ "$FORCE" -eq 0 && "$(deployed_commit)" == "$COMMIT" ]]; then
     log "Already on $LABEL (${COMMIT:0:10}); nothing to do"
     save_config
+    apply_auto_update
     return 0
   fi
   id="$(date -u +%Y%m%d%H%M%S)-${COMMIT:0:10}"
@@ -446,6 +477,8 @@ do_update() {
   cache_release "$dir"
   switch_to "$id" || die "update failed; the previous build is running again"
   save_config
+  rm -f "$FAILED_MARK"
+  apply_auto_update
   prune_releases
 }
 
