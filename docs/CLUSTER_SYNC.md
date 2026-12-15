@@ -66,6 +66,16 @@ before the book that points to them, so a peer applying in cursor order always k
 flagged so they are not captured again. Bulk query-builder writes that bypass models are not captured; the importer
 and repair commands use models, and `cluster:rescan` re-emits a table by comparing hashes for anything else.
 
+### Keyed records (no sync_uuid)
+
+Large or composite-key tables are not given a `sync_uuid`. Their identity is a UUIDv5 of the entity name and key values
+(`user`, `book` as sync UUIDs, plus device id or string id), and the packet carries the key values in `keys` so the
+receiver can find or create the row. A hard delete is recorded as a `_deleted` pseudo-field; the row is deleted when
+that clock is newer than every other clock of the record, and a later write brings it back. Rows whose key is
+incomplete (no user, book or device) are skipped. Limits: deletes through the query builder (as positions cleanup does)
+raise no model event and are not synced; and a change for a row this server lacks is skipped unless it carries every
+field.
+
 ## Transport
 
 - **Pull (the safety net):** `GET /api/v1/cluster/changes?cursor=N&limit=500` returns packets after the peer's
@@ -108,7 +118,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
    merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). 
-4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) the rest: progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
+4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) keyed rows: positions, progress, bookmarks, statuses, favorite authors, listening events (done); (c) still to do: lists and list items, goals (these need their own identity and delete handling) (large tables
    get their UUID backfill and cursoring in this phase).
 5. **Push:** queued push jobs with backoff, health status per peer.
 6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.

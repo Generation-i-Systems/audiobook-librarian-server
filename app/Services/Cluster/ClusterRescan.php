@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class ClusterRescan
 {
-    public function __construct(private readonly ChangeRecorder $recorder)
+    public function __construct(private readonly ChangeRecorder $recorder, private readonly RecordIdentity $identity)
     {
     }
 
@@ -27,17 +27,31 @@ class ClusterRescan
             $query->withoutGlobalScope(SoftDeletingScope::class);
         }
         $count = 0;
+        $visit = function (Model $model) use ($entity, $dryRun, &$count): void {
+            $identity = $this->identity->forModel($model);
+            if ($identity === null) {
+                return;
+            }
+            $isNew = ! $this->recorder->hasBeenRecorded($entity, $identity['uuid']);
+            if ($dryRun) {
+                $count += $isNew ? 1 : 0;
 
-        $query->whereNotNull('sync_uuid')->chunkById($chunkSize, function ($models) use ($entity, $dryRun, &$count): void {
-            /** @var Model $model */
+                return;
+            }
+            $count += $this->recorder->record($model, $isNew ? null : []) === null ? 0 : 1;
+        };
+
+        if (SyncSchema::isKeyed($entity)) {
+            foreach ($query->cursor() as $model) {
+                $visit($model);
+            }
+
+            return $count;
+        }
+
+        $query->whereNotNull('sync_uuid')->chunkById($chunkSize, function ($models) use ($visit): void {
             foreach ($models as $model) {
-                $isNew = ! $this->recorder->hasBeenRecorded($entity, (string) $model->getAttribute('sync_uuid'));
-                if ($dryRun) {
-                    $count += $isNew ? 1 : 0;
-
-                    continue;
-                }
-                $count += $this->recorder->record($model, $isNew ? null : []) === null ? 0 : 1;
+                $visit($model);
             }
         });
 

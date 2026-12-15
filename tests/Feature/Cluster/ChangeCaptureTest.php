@@ -40,6 +40,7 @@ class ChangeCaptureTest extends TestCase
                 'op' => 'upsert',
                 'origin' => (new ClusterClock())->serverId(),
                 'payload' => [
+                    'keys' => [],
                     'fields' => ['name' => ['Ursula Le Guin', $change->hlc], 'deleted_at' => [null, $change->hlc]],
                     'relations' => [],
                 ],
@@ -185,15 +186,16 @@ class ChangeCaptureTest extends TestCase
         $this->assertSame([], $change->payload['relations']);
     }
 
-    public function testEverySyncedEntityMapsToItsOwnTableAndUsesTheSyncUuidTrait(): void
+    public function testEveryUuidEntityMapsToItsOwnTableAndUsesTheSyncUuidTrait(): void
     {
         $actual = [];
-        foreach (SyncSchema::names() as $entity) {
+        foreach (array_filter(SyncSchema::names(), fn (string $name): bool => ! SyncSchema::isKeyed($name)) as $entity) {
             $class = SyncSchema::model($entity);
             $actual[$entity] = (new $class())->getTable() === $entity
                 && in_array(HasSyncUuid::class, class_uses_recursive($class), true);
         }
 
-        $this->assertSame(array_fill_keys(SyncSchema::names(), true), $actual);
+        $this->assertSame(array_fill_keys(array_keys($actual), true), $actual);
+        $this->assertContains('books', array_keys($actual));
     }
 }

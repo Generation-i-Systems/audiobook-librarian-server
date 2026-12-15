@@ -6,11 +6,17 @@ namespace App\Services\Cluster;
 
 use App\Models\Author;
 use App\Models\Book;
+use App\Models\BookPosition;
+use App\Models\BookProgress;
+use App\Models\Bookmark;
+use App\Models\FavoriteAuthor;
 use App\Models\Genre;
+use App\Models\ListeningEvent;
 use App\Models\Narrator;
 use App\Models\Publisher;
 use App\Models\Series;
 use App\Models\User;
+use App\Models\UserBookStatus;
 
 class SyncSchema
 {
@@ -21,7 +27,10 @@ class SyncSchema
     public const RELATION_ONE = 'one';
 
     /**
-     * @return array<string, array{model: class-string<\Illuminate\Database\Eloquent\Model>, fields: array<int, string>, relations: array<string, array{type: string, entity: string, column?: string}>}>
+     * Entities with `keys` have no sync_uuid: their identity is derived from those key columns (see RecordIdentity)
+     * and a hard delete is synced as a `_deleted` clock when `hard_delete` is true.
+     *
+     * @return array<string, array{model: class-string<\Illuminate\Database\Eloquent\Model>, fields: array<int, string>, relations: array<string, array{type: string, entity: string, column?: string}>, keys?: array<int, array{name: string, column: string, entity?: string}>, hard_delete?: bool}>
      */
     public static function entities(): array
     {
@@ -51,6 +60,74 @@ class SyncSchema
                 ],
                 'relations' => [
                     'parent' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'parent_user_id'],
+                ],
+            ],
+            'book_positions' => [
+                'model' => BookPosition::class,
+                'keys' => self::userBookDeviceKeys(),
+                'hard_delete' => true,
+                'fields' => [
+                    'position_ms', 'progress_percentage', 'current_chapter', 'current_chapter_name', 'completed',
+                    'last_event_timestamp_ms', 'last_event_id',
+                ],
+                'relations' => [],
+            ],
+            'book_progress' => [
+                'model' => BookProgress::class,
+                'keys' => self::userBookDeviceKeys(),
+                'hard_delete' => true,
+                'fields' => [
+                    'current_position_seconds', 'total_duration_seconds', 'progress_percentage', 'current_chapter',
+                    'current_chapter_name', 'last_listened_at', 'completed', 'completed_at',
+                ],
+                'relations' => [],
+            ],
+            'bookmarks' => [
+                'model' => Bookmark::class,
+                'keys' => [
+                    ['name' => 'user', 'column' => 'user_id', 'entity' => 'users'],
+                    ['name' => 'string_id', 'column' => 'string_id'],
+                ],
+                'fields' => [
+                    'device_id', 'device_name', 'title', 'chapter', 'chapter_number', 'chapter_title', 'position',
+                    'position_ms', 'notes', 'is_auto', 'deleted_at',
+                ],
+                'relations' => [
+                    'book' => ['type' => self::RELATION_ONE, 'entity' => 'books', 'column' => 'book_id'],
+                ],
+            ],
+            'user_book_status' => [
+                'model' => UserBookStatus::class,
+                'keys' => [
+                    ['name' => 'user', 'column' => 'user_id', 'entity' => 'users'],
+                    ['name' => 'book', 'column' => 'book_id', 'entity' => 'books'],
+                ],
+                'hard_delete' => true,
+                'fields' => [
+                    'title', 'author', 'status', 'status_detail', 'read_count', 'target_date', 'started_at',
+                    'finished_at', 'marked_read_at', 'order',
+                ],
+                'relations' => [],
+            ],
+            'favorite_authors' => [
+                'model' => FavoriteAuthor::class,
+                'keys' => [
+                    ['name' => 'user', 'column' => 'user_id', 'entity' => 'users'],
+                    ['name' => 'author_name', 'column' => 'author_name'],
+                ],
+                'hard_delete' => true,
+                'fields' => ['notify_email', 'last_notification_sent_at'],
+                'relations' => [],
+            ],
+            'listening_events' => [
+                'model' => ListeningEvent::class,
+                'keys' => [['name' => 'id', 'column' => 'id']],
+                'fields' => ['event_type', 'timestamp_ms', 'position_ms', 'metadata', 'device_id', 'timezone', 'sync_status', 'created_at',
+                    'synced_at',
+                ],
+                'relations' => [
+                    'user' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'user_id'],
+                    'book' => ['type' => self::RELATION_ONE, 'entity' => 'books', 'column' => 'book_id'],
                 ],
             ],
             'authors' => ['model' => Author::class, 'fields' => ['name', 'deleted_at'], 'relations' => []],
@@ -108,5 +185,35 @@ class SyncSchema
     public static function model(string $entity): string
     {
         return self::entities()[$entity]['model'] ?? throw new \InvalidArgumentException("Unknown entity {$entity}");
+    }
+
+    /**
+     * @return array<int, array{name: string, column: string, entity?: string}>
+     */
+    public static function keys(string $entity): array
+    {
+        return self::entities()[$entity]['keys'] ?? [];
+    }
+
+    public static function isKeyed(string $entity): bool
+    {
+        return self::keys($entity) !== [];
+    }
+
+    public static function syncsHardDeletes(string $entity): bool
+    {
+        return (bool) (self::entities()[$entity]['hard_delete'] ?? false);
+    }
+
+    /**
+     * @return array<int, array{name: string, column: string, entity?: string}>
+     */
+    private static function userBookDeviceKeys(): array
+    {
+        return [
+            ['name' => 'user', 'column' => 'user_id', 'entity' => 'users'],
+            ['name' => 'book', 'column' => 'book_id', 'entity' => 'books'],
+            ['name' => 'device_id', 'column' => 'device_id'],
+        ];
     }
 }

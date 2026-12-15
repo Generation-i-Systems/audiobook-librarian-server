@@ -5753,6 +5753,7 @@
                                 "op": {"type": "string", "example": "upsert"},
                                 "hlc": {"type": "string", "example": "1797043971000-00003-0d5e"},
                                 "origin": {"type": "string", "format": "uuid"},
+                                "keys": {"type": "object", "description": "natural key values (user/book as sync UUIDs) for entities without their own sync UUID; empty otherwise"},
                                 "fields": {"type": "object", "description": "field name to [value, hlc]"},
                                 "relations": {"type": "object", "description": "relation name to [value, hlc]"}
                             }}},

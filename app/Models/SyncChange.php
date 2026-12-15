@@ -29,7 +29,7 @@ class SyncChange extends Model
     }
 
     /**
-     * @return array{id: string, entity: string, uuid: string, op: string, hlc: string, origin: string, fields: array<string, mixed>, relations: array<string, mixed>}
+     * @return array{id: string, entity: string, uuid: string, op: string, hlc: string, origin: string, keys: array<string, mixed>, fields: array<string, mixed>, relations: array<string, mixed>}
      */
     public function toPacket(): array
     {
@@ -40,6 +40,7 @@ class SyncChange extends Model
             'op' => $this->op,
             'hlc' => $this->hlc,
             'origin' => $this->origin,
+            'keys' => $this->payload['keys'] ?? [],
             'fields' => $this->payload['fields'] ?? [],
             'relations' => $this->payload['relations'] ?? [],
         ];

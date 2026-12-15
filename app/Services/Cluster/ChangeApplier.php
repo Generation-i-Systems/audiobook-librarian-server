@@ -14,7 +14,8 @@ class ChangeApplier
     public function __construct(
         private readonly ClusterClock $clock,
         private readonly SyncContext $context,
-        private readonly ChangeRecorder $recorder
+        private readonly ChangeRecorder $recorder,
+        private readonly KeyedRecordMerger $keyed
     ) {
     }
 
@@ -33,7 +34,7 @@ class ChangeApplier
         $modelClass = SyncSchema::model($entity);
         $knownFields = SyncSchema::fields($entity);
         $knownRelations = SyncSchema::relations($entity);
-        $fields = array_intersect_key((array) ($packet['fields'] ?? []), array_flip($knownFields));
+        $fields = array_intersect_key((array) ($packet['fields'] ?? []), array_flip(array_merge($knownFields, [ChangeRecorder::DELETED])));
         $relations = array_intersect_key((array) ($packet['relations'] ?? []), $knownRelations);
         if ($uuid === '') {
             throw new \InvalidArgumentException('Packet has no record uuid');
@@ -42,7 +43,9 @@ class ChangeApplier
         $this->clock->observe((string) ($packet['hlc'] ?? $this->newestClock($fields, $relations)));
 
         return DB::transaction(fn (): array => $this->context->applying(
-            fn (): array => $this->merge($modelClass, $entity, $uuid, $fields, $relations)
+            fn (): array => SyncSchema::isKeyed($entity)
+                ? $this->keyed->merge($entity, $uuid, (array) ($packet['keys'] ?? []), $fields, $relations)
+                : $this->merge($modelClass, $entity, $uuid, $fields, $relations)
         ));
     }
 
@@ -65,10 +68,9 @@ class ChangeApplier
             return [];
         }
 
-        $stored = DB::table('sync_field_clocks')->where(['entity' => $entity, 'record_uuid' => $uuid])
-            ->pluck('hlc', 'field')->all();
-        $won = $this->winners($fields, $stored, '');
-        $wonRelations = $this->winners($relations, $stored, '@');
+        $stored = ClockMerge::stored($entity, $uuid);
+        $won = ClockMerge::winners($fields, $stored);
+        $wonRelations = ClockMerge::winners($relations, $stored, '@');
         $model ??= (new $modelClass())->forceFill(['sync_uuid' => $uuid]);
 
         foreach ($won as $field => [$value]) {
@@ -93,25 +95,6 @@ class ChangeApplier
         $this->storeClocks($entity, $uuid, $model, $won, $wonRelations);
 
         return array_merge(array_keys($won), array_keys($wonRelations));
-    }
-
-    /**
-     * @param array<string, mixed> $incoming
-     * @param array<string, string> $stored
-     * @return array<string, array{0: mixed, 1: string}>
-     */
-    private function winners(array $incoming, array $stored, string $prefix): array
-    {
-        $won = [];
-        foreach ($incoming as $name => $pair) {
-            [$value, $hlc] = $pair;
-            $current = $stored[$prefix . $name] ?? null;
-            if ($current === null || HybridLogicalClock::compare((string) $hlc, $current) > 0) {
-                $won[$name] = [$value, (string) $hlc];
-            }
-        }
-
-        return $won;
     }
 
     private function syncRelation(Model $model, string $name, mixed $value): void
@@ -153,19 +136,11 @@ class ChangeApplier
     private function storeClocks(string $entity, string $uuid, Model $model, array $won, array $wonRelations): void
     {
         foreach ($won as $field => [, $hlc]) {
-            $this->putClock($entity, $uuid, $field, $hlc, null);
+            ClockMerge::put($entity, $uuid, $field, $hlc, null);
         }
         foreach ($wonRelations as $name => [, $hlc]) {
-            $this->putClock($entity, $uuid, '@' . $name, $hlc, $this->recorder->relationSnapshot($model, $name)['hash']);
+            ClockMerge::put($entity, $uuid, '@' . $name, $hlc, $this->recorder->relationSnapshot($model, $name)['hash']);
         }
-    }
-
-    private function putClock(string $entity, string $uuid, string $field, string $hlc, ?string $hash): void
-    {
-        DB::table('sync_field_clocks')->updateOrInsert(
-            ['entity' => $entity, 'record_uuid' => $uuid, 'field' => $field],
-            ['hlc' => $hlc, 'value_hash' => $hash]
-        );
     }
 
     /**

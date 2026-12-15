@@ -11,8 +11,13 @@ use Illuminate\Support\Str;
 
 class ChangeRecorder
 {
-    public function __construct(private readonly ClusterClock $clock, private readonly SyncContext $context)
-    {
+    public const DELETED = '_deleted';
+
+    public function __construct(
+        private readonly ClusterClock $clock,
+        private readonly SyncContext $context,
+        private readonly RecordIdentity $identity
+    ) {
     }
 
     public function enabled(): bool
@@ -30,23 +35,51 @@ class ChangeRecorder
     public function record(Model $model, ?array $fields = null): ?SyncChange
     {
         $entity = $model->getTable();
-        $uuid = (string) $model->getAttribute('sync_uuid');
-        if (! $this->enabled() || $uuid === '' || ! in_array($entity, SyncSchema::names(), true)) {
+        $identity = $this->enabled() && in_array($entity, SyncSchema::names(), true)
+            ? $this->identity->forModel($model)
+            : null;
+        if ($identity === null) {
             return null;
         }
+        $uuid = $identity['uuid'];
 
         $fullRecord = $fields === null;
         $fields = array_values(array_intersect($fields ?? SyncSchema::fields($entity), SyncSchema::fields($entity)));
+        $this->ensureKeysRecorded($model, $entity);
         $relations = $this->changedRelations($model, $entity, $uuid);
-        $source = $fullRecord ? ($model->newQueryWithoutScopes()->find($model->getKey()) ?? $model) : $model;
+        $source = $fullRecord ? $this->freshCopy($model, $entity) : $model;
         $values = $this->fieldValues($source, $fields);
         if ($values === [] && $relations === []) {
             return null;
         }
 
-        return DB::transaction(function () use ($entity, $uuid, $values, $relations): SyncChange {
+        return $this->write($entity, $uuid, $identity['keys'], $values, $relations);
+    }
+
+    /**
+     * Record that a record whose entity syncs hard deletes was removed here.
+     */
+    public function recordDeletion(Model $model): ?SyncChange
+    {
+        $entity = $model->getTable();
+        $identity = $this->enabled() && SyncSchema::syncsHardDeletes($entity) ? $this->identity->forModel($model) : null;
+        if ($identity === null) {
+            return null;
+        }
+
+        return $this->write($entity, $identity['uuid'], $identity['keys'], [self::DELETED => true], []);
+    }
+
+    /**
+     * @param array<string, string|int> $keys
+     * @param array<string, mixed> $values
+     * @param array<string, array{value: mixed, hash: string}> $relations
+     */
+    private function write(string $entity, string $uuid, array $keys, array $values, array $relations): SyncChange
+    {
+        return DB::transaction(function () use ($entity, $uuid, $keys, $values, $relations): SyncChange {
             $stamp = $this->clock->nextStamp();
-            $payload = ['fields' => [], 'relations' => []];
+            $payload = ['keys' => $keys, 'fields' => [], 'relations' => []];
             foreach ($values as $field => $value) {
                 $payload['fields'][$field] = [$value, $stamp];
                 $this->storeClock($entity, $uuid, $field, $stamp, null);
@@ -66,6 +99,40 @@ class ChangeRecorder
                 'payload' => $payload,
             ]);
         });
+    }
+
+    private function freshCopy(Model $model, string $entity): Model
+    {
+        $query = $model->newQueryWithoutScopes();
+        if (SyncSchema::isKeyed($entity)) {
+            foreach (SyncSchema::keys($entity) as $key) {
+                $query->where($key['column'], $model->getAttribute($key['column']));
+            }
+        } else {
+            $query->where($model->getKeyName(), $model->getKey());
+        }
+
+        return $query->first() ?? $model;
+    }
+
+    /**
+     * A keyed record is only meaningful on a peer that already knows the records its key points to.
+     */
+    private function ensureKeysRecorded(Model $model, string $entity): void
+    {
+        foreach (SyncSchema::keys($entity) as $key) {
+            if (! isset($key['entity'])) {
+                continue;
+            }
+            $uuid = $this->identity->uuidOf($key['entity'], (int) $model->getAttribute($key['column']));
+            if ($uuid !== null && ! $this->hasBeenRecorded($key['entity'], $uuid)) {
+                $related = (new (SyncSchema::model($key['entity']))())->newQueryWithoutScopes()
+                    ->where('sync_uuid', $uuid)->first();
+                if ($related !== null) {
+                    $this->record($related);
+                }
+            }
+        }
     }
 
     public function hasBeenRecorded(string $entity, string $uuid): bool

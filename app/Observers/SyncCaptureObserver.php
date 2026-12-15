@@ -26,7 +26,12 @@ class SyncCaptureObserver
 
     public function deleted(Model $model): void
     {
-        if (! method_exists($model, 'isForceDeleting') || $model->isForceDeleting()) {
+        if (! method_exists($model, 'isForceDeleting')) {
+            $this->recorder->recordDeletion($model);
+
+            return;
+        }
+        if ($model->isForceDeleting()) {
             return;
         }
 
