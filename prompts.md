@@ -806,3 +806,5 @@ Build the server changes for shared book lists (design in the client repo's docs
 ## 2026-12-15: server synchronization, phase 3
 
 Start phase 3: metadata sync (capture, applier, pull endpoint, auth, peer commands). Sub-step a: change capture.
+
+Phase 3b: the change applier (per-field merge of received packets).

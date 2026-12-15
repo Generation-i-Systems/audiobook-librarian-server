@@ -91,8 +91,8 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    (`HasSyncUuid`, `SyncedTables`), `php artisan cluster:backfill-uuids [--table=] [--chunk=] [--dry-run]`, and the
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
-3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) applier with per-field
-   merge; (c) signed auth and pull endpoint; (d) pull command and peer commands. Users are not captured until
+3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
+   merge (done); (c) signed auth and pull endpoint; (d) pull command and peer commands. Users are not captured until
    phase 4 (password hashes need their own review).
 4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
    get their UUID backfill and cursoring in this phase).

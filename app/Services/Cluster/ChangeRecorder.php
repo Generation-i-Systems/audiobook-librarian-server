@@ -21,7 +21,8 @@ class ChangeRecorder
     }
 
     /**
-     * Record the given fields (null = every synced field) plus any related set that differs from what was last
+     * Record the given fields (null = every synced field, read back from the database so column defaults are
+     * included) plus any related set that differs from what was last
      * recorded. Returns the change row, or null when there is nothing new.
      *
      * @param array<int, string>|null $fields
@@ -34,9 +35,11 @@ class ChangeRecorder
             return null;
         }
 
+        $fullRecord = $fields === null;
         $fields = array_values(array_intersect($fields ?? SyncSchema::fields($entity), SyncSchema::fields($entity)));
         $relations = $this->changedRelations($model, $entity, $uuid);
-        $values = $this->fieldValues($model, $fields);
+        $source = $fullRecord ? ($model->newQueryWithoutScopes()->find($model->getKey()) ?? $model) : $model;
+        $values = $this->fieldValues($source, $fields);
         if ($values === [] && $relations === []) {
             return null;
         }
@@ -92,8 +95,7 @@ class ChangeRecorder
     {
         $changed = [];
         foreach (SyncSchema::relations($entity) as $name => $definition) {
-            $value = $this->relationValue($model, $name, $definition);
-            $hash = sha1((string) json_encode($value));
+            ['value' => $value, 'hash' => $hash] = $this->relationSnapshot($model, $name);
             $stored = DB::table('sync_field_clocks')
                 ->where(['entity' => $entity, 'record_uuid' => $uuid, 'field' => '@' . $name])
                 ->value('value_hash');
@@ -105,6 +107,16 @@ class ChangeRecorder
         }
 
         return $changed;
+    }
+
+    /**
+     * @return array{value: mixed, hash: string}
+     */
+    public function relationSnapshot(Model $model, string $name): array
+    {
+        $value = $this->relationValue($model, $name, SyncSchema::relations($model->getTable())[$name]);
+
+        return ['value' => $value, 'hash' => sha1((string) json_encode($value))];
     }
 
     /**

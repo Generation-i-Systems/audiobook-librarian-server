@@ -27,4 +27,21 @@ class SyncChange extends Model
     {
         return ['payload' => 'array'];
     }
+
+    /**
+     * @return array{id: string, entity: string, uuid: string, op: string, hlc: string, origin: string, fields: array<string, mixed>, relations: array<string, mixed>}
+     */
+    public function toPacket(): array
+    {
+        return [
+            'id' => $this->change_uuid,
+            'entity' => $this->entity,
+            'uuid' => $this->record_uuid,
+            'op' => $this->op,
+            'hlc' => $this->hlc,
+            'origin' => $this->origin,
+            'fields' => $this->payload['fields'] ?? [],
+            'relations' => $this->payload['relations'] ?? [],
+        ];
+    }
 }
