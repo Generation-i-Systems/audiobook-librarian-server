@@ -5716,6 +5716,21 @@
                 }
             }
         },
+        "/cluster/users": {
+            "get": {
+                "tags": ["Cluster"],
+                "summary": "Account sync UUIDs and emails for linking (peer-signed)",
+                "description": "Server-to-server only; same signing as /cluster/identity. Used by cluster:link-users to pair accounts by email. Includes soft-deleted accounts.",
+                "operationId": "clusterUsers",
+                "responses": {
+                    "200": {
+                        "description": "Accounts",
+                        "content": {"application/json": {"schema": {"type": "object", "properties": {"users": {"type": "array", "items": {"type": "object", "properties": {"uuid": {"type": "string", "format": "uuid"}, "email": {"type": "string", "format": "email"}}}}}}}}
+                    },
+                    "401": {"description": "Invalid cluster signature"}
+                }
+            }
+        },
         "/cluster/changes": {
             "get": {
                 "tags": ["Cluster"],

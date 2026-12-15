@@ -10,6 +10,7 @@ use App\Models\Genre;
 use App\Models\Narrator;
 use App\Models\Publisher;
 use App\Models\Series;
+use App\Models\User;
 
 class SyncSchema
 {
@@ -20,7 +21,7 @@ class SyncSchema
     public const RELATION_ONE = 'one';
 
     /**
-     * @return array<string, array{model: class-string<\Illuminate\Database\Eloquent\Model>, fields: array<int, string>, relations: array<string, array{type: string, entity: string}>}>
+     * @return array<string, array{model: class-string<\Illuminate\Database\Eloquent\Model>, fields: array<int, string>, relations: array<string, array{type: string, entity: string, column?: string}>}>
      */
     public static function entities(): array
     {
@@ -38,7 +39,18 @@ class SyncSchema
                     'narrators' => ['type' => self::RELATION_MANY, 'entity' => 'narrators'],
                     'genres' => ['type' => self::RELATION_MANY, 'entity' => 'genres'],
                     'series' => ['type' => self::RELATION_NUMBERED, 'entity' => 'series'],
-                    'publisher' => ['type' => self::RELATION_ONE, 'entity' => 'publishers'],
+                    'publisher' => ['type' => self::RELATION_ONE, 'entity' => 'publishers', 'column' => 'publisher_id'],
+                ],
+            ],
+            'users' => [
+                'model' => User::class,
+                'fields' => [
+                    'name', 'username', 'email', 'photo_url', 'password', 'role', 'email_verified_at', 'google_id',
+                    'facebook_id', 'apple_id', 'must_change_password', 'is_filter_manager', 'community_family_only',
+                    'community_share_progress', 'locale', 'admin_notes', 'deleted_at',
+                ],
+                'relations' => [
+                    'parent' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'parent_user_id'],
                 ],
             ],
             'authors' => ['model' => Author::class, 'fields' => ['name', 'deleted_at'], 'relations' => []],
@@ -82,7 +94,7 @@ class SyncSchema
     }
 
     /**
-     * @return array<string, array{type: string, entity: string}>
+     * @return array<string, array{type: string, entity: string, column?: string}>
      */
     public static function relations(string $entity): array
     {

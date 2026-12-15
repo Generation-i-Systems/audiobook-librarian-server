@@ -120,7 +120,7 @@ class ChangeRecorder
     }
 
     /**
-     * @param array{type: string, entity: string} $definition
+     * @param array{type: string, entity: string, column?: string} $definition
      */
     private function relationValue(Model $model, string $name, array $definition): mixed
     {
@@ -145,7 +145,7 @@ class ChangeRecorder
     /**
      * Related records are recorded first so a peer applying changes in cursor order always knows them.
      *
-     * @param array{type: string, entity: string} $definition
+     * @param array{type: string, entity: string, column?: string} $definition
      */
     private function ensureRelatedRecorded(Model $model, string $name, array $definition): void
     {

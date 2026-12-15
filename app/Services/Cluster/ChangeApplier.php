@@ -74,13 +74,19 @@ class ChangeApplier
         foreach ($won as $field => [$value]) {
             $model->setAttribute($field, $value);
         }
-        if (array_key_exists('publisher', $wonRelations)) {
-            $model->setAttribute('publisher_id', $this->resolveOne('publishers', $wonRelations['publisher'][0]));
+        foreach ($wonRelations as $name => [$value]) {
+            $definition = SyncSchema::relations($entity)[$name];
+            if ($definition['type'] === SyncSchema::RELATION_ONE) {
+                $model->setAttribute($definition['column'], $this->resolveOne($definition['entity'], $value));
+            }
         }
         if ($won !== [] || $wonRelations !== [] || ! $model->exists) {
             $model->save();
         }
 
+        if (isset($won['password'])) {
+            DB::table($entity)->where('id', $model->getKey())->update(['password' => $won['password'][0]]);
+        }
         foreach ($wonRelations as $name => [$value]) {
             $this->syncRelation($model, $name, $value);
         }

@@ -89,10 +89,12 @@ rules, and records the result. Books whose metadata is synced but whose files ar
 
 ## Setting up two servers (metadata mode)
 
-1. On each server: migrate, set `CLUSTER_ENABLED=true`, run `cluster:backfill-uuids` and `cluster:rescan`.
+1. On each server: migrate, set `CLUSTER_ENABLED=true`, run `cluster:backfill-uuids`.
 2. On server A: `php artisan cluster:peer add b https://b.example` and note the printed secret.
 3. On server B: `php artisan cluster:peer add a https://a.example --secret=<that secret>`.
-4. `php artisan cluster:pull --dry-run` on either side to check reachability, then `cluster:pull`; the scheduler repeats it
+4. On the server that will adopt the other's account ids: `php artisan cluster:link-users <peer> --dry-run`, then without
+   `--dry-run`. Then run `cluster:rescan` on both, and
+   `php artisan cluster:pull --dry-run` on either side to check reachability, then `cluster:pull`; the scheduler repeats it
    every minute. Servers that started from separate imports of the same library hold the same books under different
    UUIDs and would duplicate them; start the second server from a copy of the first server's database (which carries
    the UUIDs) or wait for the linking step planned in phase 7.
@@ -105,9 +107,8 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
-   merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). Users are not captured until
-   phase 4 (password hashes need their own review).
-4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
+   merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). 
+4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) the rest: progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
    get their UUID backfill and cursoring in this phase).
 5. **Push:** queued push jobs with backoff, health status per peer.
 6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.
