@@ -8,4 +8,9 @@ return [
     | migrated and sync_uuid values are backfilled (see docs/CLUSTER_SYNC.md).
     */
     'enabled' => (bool) env('CLUSTER_ENABLED', false),
+
+    /*
+    | Peers must be reached over HTTPS outside local/testing. Set true only for a trusted LAN link.
+    */
+    'allow_insecure' => (bool) env('CLUSTER_ALLOW_INSECURE', false),
 ];

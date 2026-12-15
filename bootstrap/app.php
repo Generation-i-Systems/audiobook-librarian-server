@@ -164,6 +164,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'imports.idempotency' => \App\Http\Middleware\RequireImportIdempotency::class,
             'device.identify' => \App\Http\Middleware\IdentifyDevice::class,
             'community' => \App\Http\Middleware\EnsureCommunityAvailable::class,
+            'cluster.peer' => \App\Http\Middleware\VerifyClusterPeer::class,
         ]);
     })
     ->withProviders([

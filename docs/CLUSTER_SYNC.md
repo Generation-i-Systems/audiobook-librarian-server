@@ -73,8 +73,10 @@ and repair commands use models, and `cluster:rescan` re-emits a table by compari
   applies.
 - **Push (latency):** after a captured change, a queued job POSTs the packet batch to
   `/api/v1/cluster/apply` on each peer, with backoff. A failed push is harmless: the peer pulls it later.
-- **Auth:** peers register a shared secret (`cluster:peer:add`). Requests are signed
-  (`HMAC-SHA256(secret, method + path + timestamp + sha256(body))`) with a five-minute window; the secret is stored
+- **Auth:** peers register the same shared secret on both servers (`cluster:peer:add`). Requests carry
+  `X-Cluster-Server`, `X-Cluster-Timestamp` and `X-Cluster-Signature`, where the signature is
+  `HMAC-SHA256(secret, METHOD \n path-with-sorted-query \n timestamp \n sha256(body))`; the receiver finds the peer by
+  trying each enabled peer's secret (`VerifyClusterPeer`). Requests are signed with a five-minute window; the secret is stored
   encrypted. HTTPS is required outside `local`.
 
 ## Archives
@@ -92,7 +94,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
-   merge (done); (c) signed auth and pull endpoint; (d) pull command and peer commands. Users are not captured until
+   merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) pull command and peer commands. Users are not captured until
    phase 4 (password hashes need their own review).
 4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
    get their UUID backfill and cursoring in this phase).

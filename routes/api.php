@@ -78,6 +78,12 @@ Route::prefix('v1')->group(function () {
         return response()->file($path, ['Content-Type' => 'application/json']);
     })->name('api.v1.openapi');
 
+    // Server-to-server cluster sync (HMAC-signed by a registered peer, see docs/CLUSTER_SYNC.md)
+    Route::prefix('cluster')->middleware('cluster.peer')->group(function () {
+        Route::get('/identity', [\App\Http\Controllers\Api\ClusterController::class, 'identity'])->name('api.v1.cluster.identity');
+        Route::get('/changes', [\App\Http\Controllers\Api\ClusterController::class, 'changes'])->name('api.v1.cluster.changes');
+    });
+
     Route::get('/books/{book}/cover', [BookCoverController::class, 'cover']);
 
     // Public Skin Routes (no authentication required)

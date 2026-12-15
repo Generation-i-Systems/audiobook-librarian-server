@@ -808,3 +808,5 @@ Build the server changes for shared book lists (design in the client repo's docs
 Start phase 3: metadata sync (capture, applier, pull endpoint, auth, peer commands). Sub-step a: change capture.
 
 Phase 3b: the change applier (per-field merge of received packets).
+
+Phase 3c: HMAC peer authentication and the identity/changes endpoints.
