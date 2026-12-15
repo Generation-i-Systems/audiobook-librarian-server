@@ -1,0 +1,43 @@
+name: Release
+
+# A merge to main that passes CI is tagged vMAJOR.MINOR.PATCH (see deploy/release/next-version.sh) and published as
+# a GitHub Release. Servers pick the tag up themselves: the Proxmox container's timer runs `update --auto`.
+on:
+  workflow_run:
+    workflows: ["CI/CD Pipeline"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Test the release script
+        run: deploy/release/next-version-test.sh
+
+      - name: Work out the next version
+        id: version
+        run: echo "tag=$(deploy/release/next-version.sh --verbose)" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and publish the release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "$TAG" --generate-notes

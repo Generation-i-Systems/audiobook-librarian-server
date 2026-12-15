@@ -588,3 +588,11 @@ When you introduce a feature that belongs in any category above:
 2. Include it in the same commit as the feature code.
 3. Call out the untestable risk in the PR description.
 - **Import draft audio sample requests** (`ImportEvidenceService`, `ResumeImportDraftInterpretationJob`, `AIBookProcessor::processAudioSample`) - tests mock the AI and answer in-process on the sync queue. Not provable locally: that the delayed expiry job really fires on the production queue (otherwise an unanswered request leaves the draft `interpreting` until the client gives up), that real Gemini/OpenAI audio analysis returns usable title/author/narrator from a 20-second clip of a real audiobook intro (many books open with music or a publisher jingle), real container/codec handling of clips cut by a real ffmpeg on the client, the cost per request, and the `evidence_requests` migration on the live database (run `php artisan migrate` before enabling `IMPORT_DRAFTS_AUDIO_EVIDENCE_ENABLED`).
+- **Release tagging and automatic Proxmox deploys** (`.github/workflows/release.yml`, `deploy/release/next-version.sh`,
+  `deploy/proxmox/librarian-update --auto`, `librarian-update.timer`) — the version calculation and option parsing
+  are tested against throwaway repositories, but the GitHub Actions run (`workflow_run` after CI, token
+  permission to create releases), the systemd timer and service units, a real `composer install`/`npm run build`
+  in the container, migrations against the shared database and the health-check swap-back only happen on the real
+  repository and container. A release that passes CI can still fail to build or migrate on the server, and a
+  deployed migration is not rolled back (a dump is in `/var/backups/librarian`). After the first automatic run,
+  check `update --status`, `systemctl list-timers librarian-update.timer` and `journalctl -u librarian-update`.

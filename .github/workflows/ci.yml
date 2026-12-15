@@ -83,6 +83,11 @@ jobs:
       - name: Build frontend assets
         run: npm run build
 
+      - name: Test the deploy and release scripts
+        run: |
+          deploy/proxmox/librarian-update-test.sh
+          deploy/release/next-version-test.sh
+
       - name: Run PHPStan
         run: ./vendor/bin/phpstan analyse --memory-limit=2G
 
