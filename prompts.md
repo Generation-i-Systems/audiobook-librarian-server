@@ -802,3 +802,7 @@ Continue the sync work: server identity, peers and the change outbox tables.
 ## 2026-12-14: shared book lists, server side
 
 Build the server changes for shared book lists (design in the client repo's docs/SHARED_BOOK_LISTS_DESIGN.md): extend the existing lists, members who are editors by default and can be made view-only, sharing by notification, a short code and a QR code that all end in an accept step, an optional list comment and per-book notes, the owner's manual or sorted order shown to everyone, and blocking a sender when declining. Work on the current branch without creating a feature branch.
+
+## 2026-12-15: server synchronization, phase 3
+
+Start phase 3: metadata sync (capture, applier, pull endpoint, auth, peer commands). Sub-step a: change capture.

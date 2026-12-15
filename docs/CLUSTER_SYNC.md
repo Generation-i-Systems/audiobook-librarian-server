@@ -57,7 +57,12 @@ A packet is one JSON object per changed record:
 ## Change capture
 
 Model observers write a row to `sync_changes` (an outbox with a local auto-increment cursor) for every create,
-update and delete of a synced model, including pivot attach/detach on books. Writes done by the sync applier are
+update and soft delete of a synced model. A delete is the `deleted_at` field changing (no separate `delete` op), so a
+later restore wins by clock like any other field; hard deletes are not synced. Capture is off unless
+`CLUSTER_ENABLED=true`. Each field's latest clock is kept in `sync_field_clocks` (relations as `@name` with a hash of
+their value). Pivot attach/detach raises no model event, so a book's relation sets are re-checked whenever the book is
+saved and by `cluster:rescan`; run it from the scheduler to catch attach-only edits. Related records are recorded
+before the book that points to them, so a peer applying in cursor order always knows them. Writes done by the sync applier are
 flagged so they are not captured again. Bulk query-builder writes that bypass models are not captured; the importer
 and repair commands use models, and `cluster:rescan` re-emits a table by comparing hashes for anything else.
 
@@ -86,8 +91,9 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    (`HasSyncUuid`, `SyncedTables`), `php artisan cluster:backfill-uuids [--table=] [--chunk=] [--dry-run]`, and the
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
-3. **Metadata sync:** capture observers, applier with per-field merge, pull endpoint and command, signed auth,
-   peer commands.
+3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) applier with per-field
+   merge; (c) signed auth and pull endpoint; (d) pull command and peer commands. Users are not captured until
+   phase 4 (password hashes need their own review).
 4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
    get their UUID backfill and cursoring in this phase).
 5. **Push:** queued push jobs with backoff, health status per peer.

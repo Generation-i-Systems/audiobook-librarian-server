@@ -17,6 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(\App\Services\Cluster\SyncContext::class);
         $this->app->singleton(AudibleApiService::class, function ($app) {
             return new AudibleApiService(config('services.audible', []));
         });
@@ -62,6 +63,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Register Book observer for automatic librarian.json updates
         Book::observe(BookObserver::class);
+
+        // Capture synced model changes into the cluster outbox (no-op unless cluster.enabled)
+        \App\Observers\SyncCaptureObserver::register();
 
         // Register custom Documentstore user provider
         Auth::provider('documentstore', function ($app, array $config) {
