@@ -810,3 +810,5 @@ Start phase 3: metadata sync (capture, applier, pull endpoint, auth, peer comman
 Phase 3b: the change applier (per-field merge of received packets).
 
 Phase 3c: HMAC peer authentication and the identity/changes endpoints.
+
+Phase 3d: cluster:pull, cluster:peer and the scheduler entries.

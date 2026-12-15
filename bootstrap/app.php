@@ -31,6 +31,15 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->appendOutputTo(storage_path('logs/backup-cron.log'));
         }
 
+        // Cluster sync (CLUSTER_ENABLED): pull peers every minute; re-check relation sets hourly because pivot
+        // attach/detach raises no model event.
+        if (config('cluster.enabled')) {
+            $schedule->command('cluster:pull')->everyMinute()->withoutOverlapping(10)->runInBackground()
+                ->appendOutputTo(storage_path('logs/cluster-pull.log'));
+            $schedule->command('cluster:rescan')->hourly()->withoutOverlapping(60)->runInBackground()
+                ->appendOutputTo(storage_path('logs/cluster-rescan.log'));
+        }
+
         // Opt-in (AUDIT_ARCHIVE_SCHEDULED): move audits older than 30 days to archive files, Sundays 4:00 AM
         // (after the nightly 2:00 and weekly 3:00 database backups, which the command requires).
         if (config('audits.archive_scheduled')) {

@@ -1,6 +1,6 @@
 # Server clustering (application-layer sync)
 
-Status: design; phases 1-2 (identity, clock, peer and outbox tables) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+Status: phases 1-3 (identity, clock, capture, applier, signed feed, pull and peer commands) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
 last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
 
 Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
@@ -76,7 +76,7 @@ and repair commands use models, and `cluster:rescan` re-emits a table by compari
 - **Auth:** peers register the same shared secret on both servers (`cluster:peer:add`). Requests carry
   `X-Cluster-Server`, `X-Cluster-Timestamp` and `X-Cluster-Signature`, where the signature is
   `HMAC-SHA256(secret, METHOD \n path-with-sorted-query \n timestamp \n sha256(body))`; the receiver finds the peer by
-  trying each enabled peer's secret (`VerifyClusterPeer`). Requests are signed with a five-minute window; the secret is stored
+  trying each enabled peer's secret (`VerifyClusterPeer`). Requests are accepted within a five-minute window; the secret is stored
   encrypted. HTTPS is required outside `local`.
 
 ## Archives
@@ -87,6 +87,17 @@ the import service (never raw file moves), verifies hashes, honours the receivin
 rules, and records the result. Books whose metadata is synced but whose files are absent are listed as
 `remote only` and can be fetched individually or in bulk.
 
+## Setting up two servers (metadata mode)
+
+1. On each server: migrate, set `CLUSTER_ENABLED=true`, run `cluster:backfill-uuids` and `cluster:rescan`.
+2. On server A: `php artisan cluster:peer add b https://b.example` and note the printed secret.
+3. On server B: `php artisan cluster:peer add a https://a.example --secret=<that secret>`.
+4. `php artisan cluster:pull --dry-run` on either side to check reachability, then `cluster:pull`; the scheduler repeats it
+   every minute. Servers that started from separate imports of the same library hold the same books under different
+   UUIDs and would duplicate them; start the second server from a copy of the first server's database (which carries
+   the UUIDs) or wait for the linking step planned in phase 7.
+5. Applied changes are not re-emitted, so use a full mesh (every server peers with every other), not a chain.
+
 ## Phases
 
 1. **Foundation (done):** `sync_uuid` on books, authors, narrators, series, genres, publishers and users
@@ -94,7 +105,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    `HybridLogicalClock`. Run the backfill once after migrating; it is chunked and safe to repeat.
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
-   merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) pull command and peer commands. Users are not captured until
+   merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). Users are not captured until
    phase 4 (password hashes need their own review).
 4. **User data:** progress, positions, bookmarks, statuses, lists, favorites, goals, listening events (large tables
    get their UUID backfill and cursoring in this phase).
