@@ -146,8 +146,12 @@ trait HandlesLibraryJson
 
             $jsonPath = rtrim($bookDir, '/') . '/librarian.json';
 
-            // Prepare book data for JSON
+            // Prepare book data for JSON, keeping the player apps' section of the file
             $jsonData = $this->prepareBookDataForJson($book);
+            $appSection = $this->existingAppSection($this->readExistingLibraryJson($jsonPath));
+            if ($appSection !== null) {
+                $jsonData['app'] = $appSection;
+            }
 
             $jsonString = json_encode($jsonData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
@@ -367,10 +371,68 @@ trait HandlesLibraryJson
 
             // Metadata
             'metadata' => [
-                'version' => '1.1',
+                'version' => '1.2',
                 'updated_at' => $updatedAt,
             ],
         ];
+    }
+
+    /**
+     * Keys of the app's old flat librarian.json that the shared format keeps at the top level
+     * (in the server's names), so they are not copied into the app section.
+     */
+    private const LEGACY_APP_SHARED_KEYS = [
+        'apiId', 'title', 'description', 'author', 'authorId', 'narrator', 'genres',
+        'series', 'seriesId', 'seriesNumber', 'chapters', 'totalDurationMs',
+    ];
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readExistingLibraryJson(string $jsonPath): ?array
+    {
+        if (! is_file($jsonPath)) {
+            return null;
+        }
+
+        $decoded = json_decode((string) file_get_contents($jsonPath), true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * The app's old flat format: `bookId` at the top level and no `app` section.
+     *
+     * @param array<string, mixed> $json
+     */
+    private function isLegacyAppLibraryJson(array $json): bool
+    {
+        return array_key_exists('bookId', $json) && ! array_key_exists('app', $json);
+    }
+
+    /**
+     * The player apps' section of an existing librarian.json, which the server keeps as is.
+     * A file in the app's old flat format (for example a folder copied back from a phone)
+     * becomes the app section, minus the keys the shared format keeps at the top level.
+     *
+     * @param array<string, mixed>|null $existing
+     * @return array<string, mixed>|null
+     */
+    private function existingAppSection(?array $existing): ?array
+    {
+        if ($existing === null) {
+            return null;
+        }
+
+        if (isset($existing['app']) && is_array($existing['app'])) {
+            return $existing['app'];
+        }
+
+        if ($this->isLegacyAppLibraryJson($existing)) {
+            return array_diff_key($existing, array_flip(self::LEGACY_APP_SHARED_KEYS));
+        }
+
+        return null;
     }
 
     /**
@@ -379,15 +441,63 @@ trait HandlesLibraryJson
     private function existingLibraryJsonChapters(string $relativePath): array
     {
         $jsonPath = Storage::disk('books')->path(trim($relativePath, '/') . '/librarian.json');
-        if (! is_file($jsonPath)) {
+        $decoded = $this->readExistingLibraryJson($jsonPath);
+        if ($decoded === null || empty($decoded['chapters']) || ! is_array($decoded['chapters'])) {
             return [];
         }
 
-        $decoded = json_decode((string) file_get_contents($jsonPath), true);
-        if (! is_array($decoded) || empty($decoded['chapters']) || ! is_array($decoded['chapters'])) {
-            return [];
+        if ($this->isLegacyAppLibraryJson($decoded)) {
+            return $this->legacyAppChapters($decoded);
         }
 
         return $decoded['chapters'];
+    }
+
+    /**
+     * Chapters of the app's old flat format (`startTimeMs` across the whole book, `durationMs`,
+     * `fileIndex` into `audioFiles`) as server chapters: seconds within their own file.
+     *
+     * @param array<string, mixed> $json
+     * @return array<int, array<string, mixed>>
+     */
+    private function legacyAppChapters(array $json): array
+    {
+        $audioFiles = is_array($json['audioFiles'] ?? null) ? array_values($json['audioFiles']) : [];
+        $fileStartsMs = [];
+        $offsetMs = 0;
+        foreach ($audioFiles as $index => $audioFile) {
+            $fileStartsMs[$index] = $offsetMs;
+            $offsetMs += is_array($audioFile) && is_numeric($audioFile['durationMs'] ?? null) ? (int) $audioFile['durationMs'] : 0;
+        }
+
+        $chapters = [];
+        foreach ((array) $json['chapters'] as $chapter) {
+            if (! is_array($chapter) || ! is_numeric($chapter['startTimeMs'] ?? null)) {
+                continue;
+            }
+
+            $startMs = (int) $chapter['startTimeMs'];
+            $fileIndex = is_numeric($chapter['fileIndex'] ?? null) ? (int) $chapter['fileIndex'] : null;
+            if ($fileIndex === null || ! isset($fileStartsMs[$fileIndex])) {
+                $fileIndex = null;
+                foreach ($fileStartsMs as $index => $fileStartMs) {
+                    if ($fileStartMs <= $startMs) {
+                        $fileIndex = $index;
+                    }
+                }
+            }
+
+            $file = $fileIndex !== null && is_array($audioFiles[$fileIndex] ?? null) ? (string) ($audioFiles[$fileIndex]['name'] ?? '') : '';
+            $fileStartMs = $fileIndex !== null ? $fileStartsMs[$fileIndex] : 0;
+
+            $chapters[] = [
+                'title' => (string) ($chapter['title'] ?? ''),
+                'start' => max(0, $startMs - $fileStartMs) / 1000,
+                'duration' => is_numeric($chapter['durationMs'] ?? null) ? ((int) $chapter['durationMs']) / 1000 : null,
+                'file' => $file,
+            ];
+        }
+
+        return $chapters;
     }
 }

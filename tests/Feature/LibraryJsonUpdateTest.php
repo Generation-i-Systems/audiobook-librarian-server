@@ -105,7 +105,7 @@ class LibraryJsonUpdateTest extends TestCase
         $this->assertEquals('Test Publisher', $jsonContent['publisher']['name']);
 
         $this->assertArrayHasKey('metadata', $jsonContent);
-        $this->assertEquals('1.1', $jsonContent['metadata']['version']);
+        $this->assertEquals('1.2', $jsonContent['metadata']['version']);
     }
 
     public function testLibraryJsonIsUpdatedWhenBookRelationshipsChange()
@@ -443,5 +443,84 @@ class LibraryJsonUpdateTest extends TestCase
         $this->assertArrayHasKey('created_at', $jsonContent);
         $this->assertArrayHasKey('updated_at', $jsonContent);
         $this->assertArrayHasKey('metadata', $jsonContent);
+    }
+
+    public function testLibraryJsonKeepsTheAppSection(): void
+    {
+        $bookDir = 'test-author/book-with-app-section';
+        $this->createBookDirectory($bookDir);
+        $appSection = [
+            'bookId' => 1234,
+            'progress' => ['positionMs' => 5000, 'totalMs' => 10000],
+            'bookmarks' => [['id' => 'b1', 'positionMs' => 100, 'title' => 'Mark']],
+        ];
+        Storage::disk('books')->put($bookDir . '/librarian.json', json_encode([
+            'id' => 1,
+            'title' => 'Old Title',
+            'chapters' => [],
+            'app' => $appSection,
+        ]));
+
+        /** @var Book $book */
+        $book = Book::factory()->create([
+            'title' => 'Book With App Section',
+            'directory_path' => $bookDir,
+        ]);
+
+        $this->assertTrue($this->libraryJsonWriter()->updateLibraryJson($book));
+
+        $json = json_decode((string) file_get_contents(Storage::disk('books')->path($bookDir . '/librarian.json')), true);
+        $this->assertSame($book->id, $json['id']);
+        $this->assertSame('Book With App Section', $json['title']);
+        $this->assertSame($appSection, $json['app']);
+        $this->assertSame('1.2', $json['metadata']['version']);
+    }
+
+    public function testLibraryJsonReadsTheAppsOldFlatFormat(): void
+    {
+        $bookDir = 'test-author/book-with-legacy-app-json';
+        $this->createBookDirectory($bookDir);
+        File::put(Storage::disk('books')->path($bookDir . '/part2.mp3'), 'dummy content');
+        Storage::disk('books')->put($bookDir . '/librarian.json', json_encode([
+            'bookId' => 99,
+            'title' => 'Legacy',
+            'apiId' => 5,
+            'audioFiles' => [
+                ['name' => 'dummy.mp3', 'durationMs' => 60000],
+                ['name' => 'part2.mp3', 'durationMs' => 30000],
+            ],
+            'chapters' => [
+                ['index' => 0, 'title' => 'One', 'startTimeMs' => 0, 'durationMs' => 60000, 'fileIndex' => 0],
+                ['index' => 1, 'title' => 'Two', 'startTimeMs' => 70500, 'durationMs' => 19000, 'fileIndex' => 1],
+            ],
+            'progress' => ['positionMs' => 1000, 'totalMs' => 90000],
+        ]));
+
+        /** @var Book $book */
+        $book = Book::factory()->create([
+            'title' => 'Legacy Book',
+            'directory_path' => $bookDir,
+        ]);
+
+        $this->assertTrue($this->libraryJsonWriter()->updateLibraryJson($book));
+
+        $json = json_decode((string) file_get_contents(Storage::disk('books')->path($bookDir . '/librarian.json')), true);
+        $this->assertSame($book->id, $json['id']);
+        $this->assertArrayNotHasKey('bookId', $json);
+        $this->assertSame(99, $json['app']['bookId']);
+        $this->assertSame(1000, $json['app']['progress']['positionMs']);
+        $this->assertArrayNotHasKey('chapters', $json['app']);
+        $this->assertArrayNotHasKey('apiId', $json['app']);
+        $this->assertSame('Two', $json['chapters'][1]['title']);
+        $this->assertEquals(10.5, $json['chapters'][1]['start']);
+        $this->assertEquals(19, $json['chapters'][1]['duration']);
+        $this->assertSame('part2.mp3', $json['chapters'][1]['file']);
+    }
+
+    private function libraryJsonWriter(): object
+    {
+        return new class () {
+            use \App\Traits\HandlesLibraryJson;
+        };
     }
 }

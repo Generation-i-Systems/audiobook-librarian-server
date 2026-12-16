@@ -4,14 +4,19 @@ This document describes the canonical structure of the `librarian.json` file tha
 
 The server serves this file unchanged as `/books/{id}/download/librarian.json`, so it reaches clients with every download and in folders copied from the library.
 
-## Server format vs. client format
+## One format for the server and the player apps
 
-The player apps (audiobook-librarian-client) keep their own, different file under the same name in each downloaded book directory: an app-side `LibrarianMetadata` object with `bookId`, `audioFiles`, chapters as `{index, title, startTimeMs, durationMs, fileIndex}`, playback progress and bookmarks. The two formats are told apart by their keys: the server format has `id` and no `bookId`.
+The server and the player apps (audiobook-librarian-client) share this one format. The server owns the top level, described below, and rewrites it from the database. The apps keep their device-only state under the `app` key (see [The `app` section](#the-app-section)), and the server keeps that section unchanged whenever it regenerates the file. The apps write the top-level keys in the same names and keep every key they don't use, so a folder copied between the server library and a phone stays readable on both sides.
 
-A client that finds the server format must read it as such, not as its own format:
+* `id` is the server book id (the app's `apiId`); the app's own local id is `app.bookId`.
+* Chapter `start` and `duration` are seconds relative to the chapter's own `file`; an app converts them to absolute milliseconds across the book's audio files (listed with durations in `app.audioFiles`).
 
-* `id` is the server book id (the client's `apiId`), not a client book id.
-* Chapter `start` and `duration` are seconds relative to the chapter's own `file`; a client converts them to absolute milliseconds across the book's audio files.
+### Older files
+
+Both sides still read files written before the formats were unified:
+
+* **The apps' old flat format**: the app's metadata at the top level, recognised by a `bookId` key and no `app` key, with chapters as `{index, title, startTimeMs, durationMs, fileIndex}` in milliseconds across the whole book. When the server regenerates such a file it converts those chapters to the format below (if the database has none) and moves the rest into `app`. The apps convert it on their next write.
+* **A file without `app`**: written by the server alone, before any app has set the book up. The apps read its `id` and `chapters` and add their section.
 
 ## Top-Level Schema
 
@@ -55,7 +60,8 @@ The JSON document is an object with the following keys. Keys are always present,
 | `audibleNarrators` | array | Always empty (legacy). |
 | `audibleCoverImageUrl` | null | Always `null` (legacy). |
 | `audibleCoverPath` | null | Always `null` (legacy). |
-| `metadata` | object | `{version, updated_at}`; `version` is the schema revision (currently `"1.1"`). |
+| `metadata` | object | `{version, updated_at}`; `version` is the schema revision (currently `"1.2"`, which added the `app` section). |
+| `app` | object | The player apps' section (see below). Absent until an app has written the file; never changed by the server. |
 
 ### Chapter Object
 
@@ -123,14 +129,28 @@ The JSON document is an object with the following keys. Keys are always present,
   "audibleCoverImageUrl": null,
   "audibleCoverPath": null,
   "metadata": {
-    "version": "1.1",
+    "version": "1.2",
     "updated_at": "2025-10-06T08:30:00Z"
+  },
+  "app": {
+    "bookId": 123,
+    "contentPath": "Alex Writer/Example Series/01 The Example Adventure",
+    "audioFiles": [
+      {"name": "book.m4b", "path": "book.m4b", "durationMs": 37200000, "sizeBytes": 524288000, "trackNumber": 1, "format": "m4b"}
+    ],
+    "progress": {"positionMs": 13308000, "totalMs": 37200000, "currentChapterIndex": 5, "lastUpdatedAt": 1699650000000, "isFinished": false},
+    "bookmarks": []
   }
 }
 ```
+
+## The `app` section
+
+Written and read by the player apps only. It holds what only a device knows: the app's local `bookId`, `audioFiles` (name, local path, `durationMs`, size), playback `progress`, `bookmarks`, `listeningHistory`, `notes`, `characters`, local paths (`contentPath`, `localCoverPath`), match state (`isMatchDismissed`, `matched*`) and timestamps in epoch milliseconds. The book itself (title, people, series, chapters, duration) is not repeated there; the apps read and write it at the top level. The server copies the section through unchanged, so treat its contents as the apps' private schema.
 
 ## Maintenance Notes
 
 * Always regenerate this document after changing `prepareBookDataForJson()` so documentation and implementation stay in sync.
 * Tests and tools that validate `librarian.json` should reference this schema rather than duplicating hard-coded expectations.
-* Clients read `id` and `chapters` from this file; changing either is a breaking change for them.
+* The player apps read and write the top-level keys (`id`, `title`, `description`, `duration`, `author`/`authors`, `narrator`/`narrators`, `genre`/`genres`, `series`, `seriesName`, `seriesNumber`, `seriesMap`, `chapters`); renaming or retyping any of them is a breaking change for them.
+* Regeneration must keep the `app` section (see `HandlesLibraryJson::existingAppSection()`).
