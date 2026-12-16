@@ -458,20 +458,8 @@ class BookAuthorController extends Controller
         if (!$author) {
             return response()->json(['error' => 'Author not found'], 404);
         }
-        $filters = ['author_id' => $authorId];
-        if ($request->has('tag')) {
-            $filters['tag'] = $request->input('tag');
-        }
-        if ($request->has('tags')) {
-            $filters['tags'] = $request->input('tags');
-        }
-        $booksData = $documentStore->listBooks(1, 1000, $filters, true, 'title', 'asc', false, Auth::id());
-        $books = array_filter($booksData['data'] ?? [], fn ($book) => ($book['author_id'] ?? null) == $authorId);
-        $seriesIds = array_unique(array_column($books, 'series_id'));
-        $series = array_filter($documentStore->listSeries(), fn ($ser) => in_array($ser['id'], $seriesIds));
-        $series = array_values($series);
-        usort($series, fn ($a, $b) => strcmp($a['name'], $b['name']));
-        $series = array_map(fn ($s) => ['id' => $s['id'], 'name' => $s['name']], $series);
+        $tagSpec = array_values(array_filter([$request->input('tag'), $request->input('tags')]));
+        $series = $documentStore->listSeriesByAuthor((int) $authorId, $tagSpec, Auth::id());
 
         return response()->json([
             'author' => ['id' => $author['id'], 'name' => $author['name']],

@@ -662,6 +662,30 @@ class SqlDatabaseService implements DocumentStoreServiceInterface, DocumentStats
                     ->select('books.*')
                     ->distinct();
                 break;
+            case 'series_number':
+                if (!empty($filters['series_id'])) {
+                    // PostgreSQL rejects CAST of labels like "1-3"; MySQL and SQLite read them leniently.
+                    $numericSeriesNumber = $query->getModel()->getConnection()->getDriverName() === 'pgsql'
+                        ? "CASE WHEN requested_series.series_number ~ '^[0-9]+$'"
+                            . " OR requested_series.series_number ~ '^[0-9]+[.][0-9]+$'"
+                            . ' THEN CAST(requested_series.series_number AS DECIMAL(10,2)) END'
+                        : 'CAST(requested_series.series_number AS DECIMAL(10,2))';
+                    $query->leftJoin('book_series as requested_series', function ($join) use ($filters): void {
+                        $join->on('books.id', '=', 'requested_series.book_id')
+                            ->where('requested_series.series_id', '=', $filters['series_id']);
+                    })
+                        ->orderByRaw(
+                            "CASE WHEN requested_series.series_number IS NULL"
+                            . " OR requested_series.series_number = '' THEN 1 ELSE 0 END ASC"
+                        )
+                        ->orderByRaw($numericSeriesNumber . ' ' . $order)
+                        ->orderBy('requested_series.series_number', $order)
+                        ->orderBy('books.title', 'asc')
+                        ->select('books.*');
+                } else {
+                    $query->orderBy('title', $order);
+                }
+                break;
             case 'genre':
                 $query->leftJoin('book_genre', 'books.id', '=', 'book_genre.book_id')
                     ->leftJoin('genres', 'book_genre.genre_id', '=', 'genres.id')
@@ -1741,6 +1765,26 @@ class SqlDatabaseService implements DocumentStoreServiceInterface, DocumentStats
             $query->where('updated_at', '>=', date('Y-m-d H:i:s', $since));
         }
         return $query->get()->toArray();
+    }
+
+    public function listSeriesByAuthor(int $authorId, array $tagSpec = [], ?int $userId = null): array
+    {
+        return Series::query()
+            ->whereHas('books', function ($books) use ($authorId, $tagSpec, $userId): void {
+                $books->withExistingDirectories()
+                    ->whereHas('authors', fn ($authors) => $authors->where('authors.id', $authorId));
+                if (!empty($tagSpec)) {
+                    app(UserTagFilterService::class)->applyRequestTagFilters($books, $tagSpec, $userId);
+                }
+                if ($userId) {
+                    app(UserTagFilterService::class)->applyToBookQuery($books, $userId);
+                    app(UserBlockFilterService::class)->applyToBookQuery($books, $userId);
+                }
+            })
+            ->orderBy('name')
+            ->get(['series.id', 'series.name'])
+            ->map(fn (Series $series): array => ['id' => $series->id, 'name' => $series->name])
+            ->all();
     }
 
     public function getBooksInSeries(

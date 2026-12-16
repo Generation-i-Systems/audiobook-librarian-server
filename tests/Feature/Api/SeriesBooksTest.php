@@ -105,4 +105,95 @@ class SeriesBooksTest extends ApiTestCase
         $this->assertSame(100, $response->json('meta.per_page'));
         $this->assertSame($book->id, $response->json('data.0.id'));
     }
+
+    public function testBooksBySeriesReturnsTheRequestedPage(): void
+    {
+        $series = Series::factory()->create();
+        $numbers = ['1', '2', '3', '4', '5'];
+        $bookIds = [];
+        foreach ($numbers as $number) {
+            $book = Book::factory()->create(['needs_review' => false]);
+            $series->books()->attach($book->id, ['series_number' => $number]);
+            $bookIds[] = $book->id;
+        }
+        $perPage = 2;
+
+        $response = $this->getJson("/api/v1/series/{$series->id}/books?page=2&per_page={$perPage}");
+
+        $response->assertOk();
+        $this->assertSame(
+            [
+                'ids' => [$bookIds[2], $bookIds[3]],
+                'meta' => [
+                    'current_page' => 2,
+                    'from' => 3,
+                    'last_page' => 3,
+                    'per_page' => $perPage,
+                    'to' => 4,
+                    'total' => count($numbers),
+                ],
+            ],
+            [
+                'ids' => array_column($response->json('data'), 'id'),
+                'meta' => $response->json('meta'),
+            ]
+        );
+    }
+
+    public function testBooksBySeriesOrdersByNumberInRequestedSeriesThenTitleWithUnnumberedLast(): void
+    {
+        $series = Series::factory()->create();
+        $otherSeries = Series::factory()->create();
+        $attach = function (string $title, ?string $number, ?string $otherNumber) use ($series, $otherSeries): int {
+            $book = Book::factory()->create(['title' => $title, 'needs_review' => false]);
+            $series->books()->attach($book->id, ['series_number' => $number]);
+            if ($otherNumber !== null) {
+                $otherSeries->books()->attach($book->id, ['series_number' => $otherNumber]);
+            }
+
+            return $book->id;
+        };
+
+        $unnumbered = $attach('Aardvark', null, '1');
+        $ten = $attach('Bravo', '10', null);
+        $twoB = $attach('Delta', '2', '99');
+        $twoA = $attach('Charlie', '2', null);
+        $oneAndHalf = $attach('Echo', '1.5', '3');
+
+        $response = $this->getJson("/api/v1/series/{$series->id}/books");
+
+        $response->assertOk();
+        $this->assertSame(
+            [
+                ['id' => $oneAndHalf, 'series_number' => '1.5'],
+                ['id' => $twoA, 'series_number' => '2'],
+                ['id' => $twoB, 'series_number' => '2'],
+                ['id' => $ten, 'series_number' => '10'],
+                ['id' => $unnumbered, 'series_number' => null],
+            ],
+            array_map(
+                fn (array $book): array => ['id' => $book['id'], 'series_number' => $book['series_number']],
+                $response->json('data')
+            )
+        );
+    }
+
+    public function testBooksBySeriesKeepsEveryOtherSeriesOfAMultiSeriesBook(): void
+    {
+        $series = Series::factory()->create(['name' => 'Main Saga']);
+        $otherSeries = Series::factory()->create(['name' => 'Omnibus']);
+        $book = Book::factory()->create(['needs_review' => false]);
+        $series->books()->attach($book->id, ['series_number' => '3']);
+        $otherSeries->books()->attach($book->id, ['series_number' => '1']);
+
+        $response = $this->getJson("/api/v1/series/{$series->id}/books");
+
+        $response->assertOk();
+        $seriesByName = array_column($response->json('data.0.series'), 'series_number', 'name');
+        ksort($seriesByName);
+        $this->assertSame(
+            ['series_number' => '3', 'series' => ['Main Saga' => '3', 'Omnibus' => '1']],
+            ['series_number' => $response->json('data.0.series_number'), 'series' => $seriesByName]
+        );
+    }
 }

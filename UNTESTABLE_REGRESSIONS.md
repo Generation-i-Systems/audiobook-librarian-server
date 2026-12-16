@@ -465,6 +465,11 @@ feature tests without running a real queue worker.
   when that deployment sets `DEMO_MODE=true`; whether demo.ablibrarian.com (and not the
   private books.ablibrarian.com) actually has that setting is deployment configuration no
   test here can see.
+- **Series book order and paging** (`SqlDatabaseService::listBooks()` `series_number` sort, `GET /series/{id}/books`)
+  — tests run on SQLite only. The numeric ordering is driver-specific SQL: MySQL reads labels like `1-3` or
+  `Book 2` leniently as numbers, PostgreSQL sorts them after the plain numbers. Whether the real client pages
+  through a large series (329+ books), keeps books that sit in several series in the right place, and shows
+  `series_number` for the open series needs a check with the real client against MySQL and PostgreSQL.
 
 ---
 

@@ -49,10 +49,10 @@ class BookDataTransformerTest extends TestCase
         $this->assertSame(['id' => $author->id, 'name' => 'Martin Fowler'], $result['authors_data'][0]);
         $this->assertSame('Software Classics', $result['series'][0]['seriesName']);
         $this->assertSame('1.5', $result['series'][0]['number']);
-        $this->assertFalse($result['series'][0]['isCollection']);
+        $this->assertTrue($result['series'][0]['isCollection']);
         $this->assertSame($series->id, $result['series_data'][0]['id']);
         $this->assertSame('1.5', $result['series_data'][0]['series_number']);
-        $this->assertFalse($result['series_data'][0]['is_collection']);
+        $this->assertTrue($result['series_data'][0]['is_collection']);
     }
 
     #[Test]

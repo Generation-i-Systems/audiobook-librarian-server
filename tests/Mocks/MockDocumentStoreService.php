@@ -1124,6 +1124,11 @@ class MockDocumentStoreService implements DocumentStoreServiceInterface
         return array_values($this->series);
     }
 
+    public function listSeriesByAuthor(int $authorId, array $tagSpec = [], ?int $userId = null): array
+    {
+        return [];
+    }
+
     public function findBookIdsBySeriesNames(array $seriesNames): array
     {
         $results = [];

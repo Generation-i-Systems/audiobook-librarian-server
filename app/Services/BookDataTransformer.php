@@ -69,7 +69,7 @@ class BookDataTransformer
                 return [
                     'seriesName' => $series['name'],
                     'number' => $series['pivot']['series_number'] ?? null,
-                    'isCollection' => $series['is_collection'] ?? false,
+                    'isCollection' => (bool) ($series['is_collection'] ?? $series['isCollection'] ?? false),
                 ];
             })->all();
             $camelCasedBook['series_data'] = collect($bookArray['series'])->map(function ($series) {
@@ -77,7 +77,7 @@ class BookDataTransformer
                     'id' => $series['id'],
                     'name' => $series['name'],
                     'series_number' => $series['pivot']['series_number'] ?? null,
-                    'is_collection' => $series['is_collection'] ?? false,
+                    'is_collection' => (bool) ($series['is_collection'] ?? $series['isCollection'] ?? false),
                 ];
             })->all();
         }

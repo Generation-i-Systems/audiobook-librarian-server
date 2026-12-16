@@ -313,6 +313,7 @@ class BookSeriesGenreController extends Controller
     {
         $documentStore = $this->documentStoreService;
         $perPage = (int) $request->input('per_page', 100);
+        $page = max(1, (int) $request->input('page', 1));
         $withCover = $request->boolean('with_cover', true);
         $inlineCovers = $request->boolean('inlineCovers', false);
         $series = $documentStore->getSeries($seriesId);
@@ -337,24 +338,43 @@ class BookSeriesGenreController extends Controller
         }
 
         $userId = Auth::id();
-        $booksData = $documentStore->listBooks(1, $perPage, $filters, true, 'title', 'asc', false, $userId);
+        $booksData = $documentStore->listBooks($page, $perPage, $filters, true, 'series_number', 'asc', false, $userId);
         $books = $booksData['data'];
+        $listedPerPage = (int) ($booksData['perPage'] ?? $perPage);
 
-        $transformedBooks = array_map(fn ($book) => $this->getBookWithCover($book, $withCover, $inlineCovers), $books);
+        $transformedBooks = array_map(
+            fn ($book) => $this->getBookWithCover($book, $withCover, $inlineCovers)
+                + ['series_number' => $this->seriesNumberFor($book, (int) $series['id'])],
+            $books
+        );
+        $from = ($page - 1) * $listedPerPage + 1;
 
         return response()->json([
             'series' => ['id' => $series['id'], 'name' => $series['name']],
             'genres' => $this->seriesGenreOptions((int) $series['id']),
             'data' => $transformedBooks,
             'meta' => [
-                'current_page' => 1,
-                'from' => ($booksData['total'] > 0) ? 1 : null,
+                'current_page' => $page,
+                'from' => empty($transformedBooks) ? null : $from,
                 'last_page' => $booksData['lastPage'],
-                'per_page' => $perPage,
-                'to' => count($transformedBooks),
+                'per_page' => $listedPerPage,
+                'to' => empty($transformedBooks) ? null : $from + count($transformedBooks) - 1,
                 'total' => $booksData['total'],
             ],
         ]);
+    }
+
+    private function seriesNumberFor(array $book, int $seriesId): ?string
+    {
+        foreach ($book['series_data'] ?? [] as $entry) {
+            if ((int) ($entry['id'] ?? 0) === $seriesId) {
+                $number = $entry['pivot']['series_number'] ?? $entry['series_number'] ?? null;
+
+                return ($number === null || $number === '') ? null : (string) $number;
+            }
+        }
+
+        return null;
     }
 
     /**

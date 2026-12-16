@@ -17724,7 +17724,7 @@
             "get": {
                 "tags": ["Series"],
                 "summary": "Get books in a series",
-                "description": "Returns all books in a specific series.",
+                "description": "Returns one page of the books in a series, ordered by each book's number in this series (numeric, books without a number last), then title. Each entry carries series_number for this series alongside its full series array, since a book can belong to several series.",
                 "operationId": "getSeriesBySeriesIdBooks",
                 "security": [
                     {
@@ -17741,8 +17741,17 @@
                         }
                     },
                     {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 1
+                        }
+                    },
+                    {
                         "name": "per_page",
                         "in": "query",
+                        "description": "Books per page (at most 100)",
                         "schema": {
                             "type": "integer",
                             "default": 100
@@ -17829,7 +17838,21 @@
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/components/schemas/Book"
+                                                "allOf": [
+                                                    {
+                                                        "$ref": "#/components/schemas/Book"
+                                                    },
+                                                    {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "series_number": {
+                                                                "type": "string",
+                                                                "nullable": true,
+                                                                "description": "This book's number in the requested series"
+                                                            }
+                                                        }
+                                                    }
+                                                ]
                                             }
                                         },
                                         "meta": {

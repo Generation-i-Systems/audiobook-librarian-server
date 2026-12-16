@@ -366,6 +366,14 @@ interface DocumentStoreServiceInterface
 
     public function listSeries(?int $since = null): array;
 
+    /**
+     * The series an author has books in, as {id, name} sorted by name. Applies the same
+     * directory, request tag and per-user content filters as listBooks().
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    public function listSeriesByAuthor(int $authorId, array $tagSpec = [], ?int $userId = null): array;
+
     public function searchSeriesByName(string $term): array;
 
     /**
