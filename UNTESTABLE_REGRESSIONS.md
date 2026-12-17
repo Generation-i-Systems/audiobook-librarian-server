@@ -129,7 +129,7 @@ These features require real directory trees and file contents on disk.
   `SourceTrashService` (source cleanup / "Delete source" after a duplicate conflict) has the same hazard: its
   cross-filesystem rename fallback now uses chunked stream copy too (previously `File::copy`/`copyDirectory` hung the
   import after "Removing source directory"). Verify by deleting a duplicate source on `/media/lyra_data` with the
-  trash disk on another mount. Also `rename()`: on `EXDEV` PHP silently falls back to the same hanging native copy, so `SourceTrashService::renamePath()` only renames within one device (tests fake the device check; the real cross-mount hang needs the manual check above, with a ~1 GB file).
+  trash disk on another mount. Also `rename()`: on `EXDEV` PHP silently falls back to the same hanging native copy, so `SourceTrashService::renamePath()` only renames within one device (tests fake the device check; the real cross-mount hang needs the manual check above, with a ~1 GB file). `App\Support\CrossDeviceFile` (used by the admin import-file moves, collection import, trash moves, `MoveBookDirectory`, series merges and directory splits) is tested across a real second device (`/dev/shm`), but not across real NFS mounts; verify by moving a ~1 GB file from the download mount into the library through the admin Import Files screen.
 
 ---
 

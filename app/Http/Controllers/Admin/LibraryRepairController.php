@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Enums\LibraryRepairIssueType;
 use App\Http\Controllers\Controller;
@@ -527,7 +528,9 @@ class LibraryRepairController extends Controller
             $trashPath = $trashItemId . '/files/' . $filename;
 
             try {
-                rename($booksDisk->path($relativePath), $trashDisk->path($trashPath));
+                if (!CrossDeviceFile::move($booksDisk->path($relativePath), $trashDisk->path($trashPath))) {
+                    throw new \RuntimeException("Could not move {$relativePath} to trash");
+                }
             } catch (\Throwable $e) {
                 Log::warning('library-repair.resolve-duplicate: failed to trash file', [
                     'file' => $relativePath,

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Models\Book;
 use App\Traits\HandlesLibraryJson;
@@ -229,7 +230,9 @@ class BookFilesystemService
                 if (!file_exists($src)) {
                     continue;
                 }
-                if (!@copy($src, $dst)) {
+                try {
+                    CrossDeviceFile::copyFile($src, $dst);
+                } catch (\RuntimeException) {
                     $errors[] = "Could not copy {$filename} to {$destRelative}";
                 }
             }

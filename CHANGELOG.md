@@ -26,6 +26,7 @@
 - Import: a book whose lookup ran in the background (pipelined while the previous book copied) got no external enrichment and lost its embedded cover. Main cause: single-file books (a bare `.m4b` path) were looked up as directories with an empty file list. Also: `book:lookup` never ran enrichment although the importer skips it for preloaded results, and the raw cover bytes could not be JSON-encoded, so the hand-off failed. The background lookup now enriches (validated, like the foreground) and binary values travel base64-wrapped.
 - Import hang after choosing "Delete source" on a duplicate: `SourceTrashService` fell back to PHP native `copy()` when moving the source to the trash across filesystems, which hangs on NFS server-side copy for large files. It now uses chunked stream copies.
 - Import still hung on "Delete source" for a large file when the trash sat on a different NFS mount: PHP's `rename()` falls back to its own `copy_file_range` copy on `EXDEV`. `SourceTrashService` now renames only within one device and stream-copies otherwise.
+- The same cross-mount `rename()`/`File::move()`/`copy()` hang could hit other moves of large files: admin import-file moves from the download folder into the library, collection import, trashing book files (library repair, book deletion, `book:info`), `MoveBookDirectory`, series file merges and directory splits. They now use `App\Support\CrossDeviceFile` (rename within one device, chunked copy otherwise).
 
 ### Security
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Models\Book;
 use App\Traits\HandlesLibraryJson;
@@ -489,7 +490,7 @@ class BookDeletionService
                 $sourceAbsPath = $booksDisk->path($file);
                 $targetAbsPath = $trashDisk->path($targetPath);
 
-                if (rename($sourceAbsPath, $targetAbsPath)) {
+                if (CrossDeviceFile::move($sourceAbsPath, $targetAbsPath)) {
                     @chmod($targetAbsPath, 0664);
                     $fileCount++;
                 } else {

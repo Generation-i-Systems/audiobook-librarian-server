@@ -33,43 +33,27 @@ class ImportFileControllerMoveSelectedHelpersTest extends TestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function moveDirectoryContentsToTargetMovesFilesIntoDestWithoutNesting(): void
     {
+        $root = sys_get_temp_dir() . '/import_file_move_' . uniqid();
+        File::makeDirectory($root . '/src/a', 0775, true);
+        File::makeDirectory($root . '/dest', 0775, true);
+        file_put_contents($root . '/src/a/book.m4b', 'audio');
+        file_put_contents($root . '/src/cover.jpg', 'cover');
+
         $controller = new ImportFileControllerMoveSelectedHelpersTestDouble(
             $this->createStub(DocumentStoreServiceInterface::class),
             $this->createStub(BookImportService::class)
         );
 
-        $file1 = new class () {
-            public function getPathname(): string
-            {
-                return '/src/a/book.m4b';
-            }
-        };
+        $controller->exposeMoveDirectoryContentsToTarget($root . '/src', $root . '/dest');
 
-        $file2 = new class () {
-            public function getPathname(): string
-            {
-                return '/src/cover.jpg';
-            }
-        };
+        $moved = [
+            'a/book.m4b' => file_get_contents($root . '/dest/a/book.m4b'),
+            'cover.jpg' => file_get_contents($root . '/dest/cover.jpg'),
+            'sourceRemoved' => !is_dir($root . '/src'),
+        ];
+        File::deleteDirectory($root);
 
-        File::shouldReceive('isDirectory')->with('/dest')->andReturn(true);
-        File::shouldReceive('allFiles')->with('/src')->andReturn([$file1, $file2]);
-
-        File::shouldReceive('isDirectory')->with('/dest/a')->andReturn(false);
-        File::shouldReceive('makeDirectory')->with('/dest/a', 0775, true);
-        File::shouldReceive('exists')->with('/dest/a/book.m4b')->andReturn(false);
-        File::shouldReceive('move')->with('/src/a/book.m4b', '/dest/a/book.m4b');
-
-        File::shouldReceive('isDirectory')->with('/dest/.')->andReturn(true);
-        File::shouldReceive('exists')->with('/dest/cover.jpg')->andReturn(false);
-        File::shouldReceive('move')->with('/src/cover.jpg', '/dest/cover.jpg');
-
-        File::shouldReceive('allFiles')->with('/src')->andReturn([]);
-        File::shouldReceive('deleteDirectory')->with('/src');
-
-        $controller->exposeMoveDirectoryContentsToTarget('/src', '/dest');
-
-        $this->addToAssertionCount(1);
+        $this->assertSame(['a/book.m4b' => 'audio', 'cover.jpg' => 'cover', 'sourceRemoved' => true], $moved);
     }
 }
 

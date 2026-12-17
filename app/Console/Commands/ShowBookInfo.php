@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\CrossDeviceFile;
 use App\Models\Author;
 use App\Models\Book;
 use App\Models\Genre;
@@ -1807,7 +1808,9 @@ class ShowBookInfo extends Command
             $trashDisk->makeDirectory($trashItemId . '/files');
             $trashPath = $trashItemId . '/files/' . $filename;
             try {
-                rename($booksDisk->path($relativePath), $trashDisk->path($trashPath));
+                if (!CrossDeviceFile::move($booksDisk->path($relativePath), $trashDisk->path($trashPath))) {
+                    throw new \RuntimeException("Could not move {$relativePath} to trash");
+                }
             } catch (\Throwable $e) {
                 $this->warn("Could not trash file {$filename}: " . $e->getMessage());
             }

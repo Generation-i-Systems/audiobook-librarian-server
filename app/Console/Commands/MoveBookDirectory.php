@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Exceptions\PathEscapesBookRootException;
 use App\Models\Author;
@@ -482,7 +483,7 @@ class MoveBookDirectory extends Command
                 }
 
                 // Move the directory/file
-                if (!rename($sourcePath, $finalDest)) {
+                if (!CrossDeviceFile::move($sourcePath, $finalDest)) {
                     $this->logError('Filesystem rename failed', ['source' => $sourcePath, 'destination' => $finalDest]);
                     throw new \Exception("Failed to move: {$sourcePath}");
                 }
@@ -1138,7 +1139,7 @@ class MoveBookDirectory extends Command
                 }
 
                 // Move the directory/file
-                if (!rename($sourcePath, $destPath)) {
+                if (!CrossDeviceFile::move($sourcePath, $destPath)) {
                     throw new \Exception("Failed to rename: {$sourcePath}");
                 }
 

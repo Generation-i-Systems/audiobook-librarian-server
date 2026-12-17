@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -193,7 +194,7 @@ class ManageSeriesController extends Controller
                     } while (file_exists($destination));
                 }
 
-                if (!rename($file, $destination)) {
+                if (!CrossDeviceFile::move($file, $destination)) {
                     Log::error("Failed to move file: {$file} to {$destination}");
                 }
             }

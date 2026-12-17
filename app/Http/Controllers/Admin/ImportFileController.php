@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Http\Controllers\Controller;
 use App\Services\AIBookProcessor;
@@ -1601,7 +1602,7 @@ class ImportFileController extends Controller
                 // without preserving the source directory structure
                 $filename = basename($sourcePath);
                 $targetPath = $fullDestinationPath . '/' . $filename;
-                $success = File::move($sourcePath, $targetPath);
+                $success = CrossDeviceFile::move($sourcePath, $targetPath);
             } else {
                 // Use moveDirectoryContentsToTarget instead of moveDirectory to avoid nested directories
                 $this->moveDirectoryContentsToTarget($sourcePath, $fullDestinationPath);
@@ -1707,7 +1708,9 @@ class ImportFileController extends Controller
             $sourceDir = dirname($absPath);
             $targetFile = $destDir . DIRECTORY_SEPARATOR . basename($absPath);
             if (realpath($absPath) !== realpath($targetFile)) {
-                File::move($absPath, $targetFile);
+                if (!CrossDeviceFile::move($absPath, $targetFile)) {
+                    throw new \RuntimeException("Failed to move file: {$absPath} to {$targetFile}");
+                }
             }
         } else {
             $sourceDir = $absPath;
@@ -1809,7 +1812,9 @@ class ImportFileController extends Controller
                 Log::debug('[ImportFile] File exists, using alternate name', ['targetFile' => $targetFile]);
             }
 
-            File::move($sourceFilePath, $targetFile);
+            if (!CrossDeviceFile::move($sourceFilePath, $targetFile)) {
+                throw new \RuntimeException("Failed to move file: {$sourceFilePath} to {$targetFile}");
+            }
         }
 
         if (count(File::allFiles($sourceDir)) === 0) {

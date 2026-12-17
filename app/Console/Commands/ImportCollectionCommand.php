@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\CrossDeviceFile;
 use App\Contracts\DocumentStoreServiceInterface;
 use App\Models\Author;
 use App\Models\Book;
@@ -247,7 +248,7 @@ class ImportCollectionCommand extends Command
             File::makeDirectory($parentDir, 0755, true);
         }
 
-        return File::move($source, $target);
+        return CrossDeviceFile::move($source, $target);
     }
 
     /**
