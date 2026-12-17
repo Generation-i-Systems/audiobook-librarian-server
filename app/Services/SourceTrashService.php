@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\CrossDeviceFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -104,10 +105,6 @@ class SourceTrashService
         }
     }
 
-    /**
-     * PHP's rename() falls back to its own copy() on EXDEV, which uses copy_file_range(2) and hangs on NFSv4.2
-     * cross-mount copies, so only rename within one device and let the caller stream-copy otherwise.
-     */
     protected function renamePath(string $source, string $destination): bool
     {
         if (!$this->isSameDevice($source, $destination)) {
@@ -119,60 +116,17 @@ class SourceTrashService
 
     protected function isSameDevice(string $source, string $destination): bool
     {
-        $sourceStat = @stat($source);
-        $destinationStat = @stat(dirname($destination));
-
-        if ($sourceStat === false || $destinationStat === false) {
-            return false;
-        }
-
-        return $sourceStat['dev'] === $destinationStat['dev'];
+        return CrossDeviceFile::isSameDevice($source, $destination);
     }
 
-    /**
-     * Copy with user-space chunked streams. PHP's native copy() uses copy_file_range(2), which hangs
-     * on NFSv4.2 cross-mount server-side copies of large files (see UNTESTABLE_REGRESSIONS.md).
-     */
     protected function streamCopyFile(string $source, string $destination): void
     {
-        $in = @fopen($source, 'rb');
-        if ($in === false) {
-            throw new \RuntimeException("Unable to open source for reading: {$source}");
-        }
-        $out = @fopen($destination, 'wb');
-        if ($out === false) {
-            fclose($in);
-            throw new \RuntimeException("Unable to open destination for writing: {$destination}");
-        }
-
-        try {
-            while (!feof($in)) {
-                $buffer = fread($in, 2 * 1024 * 1024);
-                if ($buffer === false) {
-                    throw new \RuntimeException("Failed reading: {$source}");
-                }
-                if ($buffer !== '' && fwrite($out, $buffer) === false) {
-                    throw new \RuntimeException("Failed writing: {$destination}");
-                }
-            }
-        } finally {
-            fclose($in);
-            fclose($out);
-        }
+        CrossDeviceFile::copyFile($source, $destination);
     }
 
     protected function streamCopyDirectory(string $source, string $destination): void
     {
-        File::makeDirectory($destination, 0775, true, true);
-
-        foreach (new \FilesystemIterator($source, \FilesystemIterator::SKIP_DOTS) as $item) {
-            $target = $destination . '/' . $item->getFilename();
-            if ($item->isDir() && !$item->isLink()) {
-                $this->streamCopyDirectory($item->getPathname(), $target);
-            } else {
-                $this->streamCopyFile($item->getPathname(), $target);
-            }
-        }
+        CrossDeviceFile::copyDirectory($source, $destination);
     }
 
     protected function ensureParentDirectory(string $directory): void
