@@ -68,4 +68,45 @@ class SourceTrashServiceTest extends TestCase
         $this->assertSame($content, file_get_contents($this->root . '/out/payload'));
         $this->assertFileDoesNotExist($this->root . '/one.m4b');
     }
+
+    private function realRenameService(bool $sameDevice): object
+    {
+        return new class ($sameDevice) extends SourceTrashService {
+            public function __construct(private bool $sameDevice)
+            {
+            }
+
+            public function moveF(string $s, string $d): bool
+            {
+                return $this->moveFile($s, $d);
+            }
+
+            protected function isSameDevice(string $source, string $destination): bool
+            {
+                return $this->sameDevice;
+            }
+        };
+    }
+
+    public function testMoveFileRenamesWhenSourceAndDestinationShareADevice(): void
+    {
+        file_put_contents($this->root . '/one.m4b', 'audio');
+        $inode = fileinode($this->root . '/one.m4b');
+
+        $this->assertTrue($this->realRenameService(true)->moveF($this->root . '/one.m4b', $this->root . '/out/payload'));
+
+        $this->assertSame($inode, fileinode($this->root . '/out/payload'));
+    }
+
+    public function testMoveFileNeverCallsRenameAcrossDevices(): void
+    {
+        file_put_contents($this->root . '/one.m4b', 'audio');
+        $inode = fileinode($this->root . '/one.m4b');
+
+        $this->assertTrue($this->realRenameService(false)->moveF($this->root . '/one.m4b', $this->root . '/out/payload'));
+
+        $this->assertNotSame($inode, fileinode($this->root . '/out/payload'));
+        $this->assertSame('audio', file_get_contents($this->root . '/out/payload'));
+        $this->assertFileDoesNotExist($this->root . '/one.m4b');
+    }
 }

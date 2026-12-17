@@ -104,9 +104,29 @@ class SourceTrashService
         }
     }
 
+    /**
+     * PHP's rename() falls back to its own copy() on EXDEV, which uses copy_file_range(2) and hangs on NFSv4.2
+     * cross-mount copies, so only rename within one device and let the caller stream-copy otherwise.
+     */
     protected function renamePath(string $source, string $destination): bool
     {
+        if (!$this->isSameDevice($source, $destination)) {
+            return false;
+        }
+
         return @rename($source, $destination);
+    }
+
+    protected function isSameDevice(string $source, string $destination): bool
+    {
+        $sourceStat = @stat($source);
+        $destinationStat = @stat(dirname($destination));
+
+        if ($sourceStat === false || $destinationStat === false) {
+            return false;
+        }
+
+        return $sourceStat['dev'] === $destinationStat['dev'];
     }
 
     /**
