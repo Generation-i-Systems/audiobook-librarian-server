@@ -385,6 +385,7 @@ Route::prefix('v1')->group(function () {
         // OpenAPI spec statistics routes
         Route::get('/statistics/overview', [StatisticsController::class, 'getOverview']);
         Route::get('/statistics/year-in-review', [StatisticsController::class, 'getYearInReview']);
+        Route::get('/statistics/year-in-review/recommendations', [StatisticsController::class, 'getYearInReviewRecommendations']);
         Route::get('/statistics/daily', [StatisticsController::class, 'getDailyStatsOpenApi']);
         Route::get('/statistics/timeline', [StatisticsController::class, 'getTimelineStats']);
         Route::get('/statistics/timeline/day', [StatisticsController::class, 'getDayTimeline']);

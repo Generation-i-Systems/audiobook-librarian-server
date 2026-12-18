@@ -8246,6 +8246,85 @@
                 }
             }
         },
+        "/statistics/year-in-review/recommendations": {
+            "get": {
+                "tags": [
+                    "Statistics"
+                ],
+                "summary": "Recommend up to five audiobooks to start the new year",
+                "description": "Asks the server AI for 20 audiobook suggestions based on what the user listened to in the year (series size, genres, authors, narrators, length) and returns up to five that exist as audiobooks in this library and have not been listened to. Remaining slots are filled from the user's discovery shelves. Cached per user and year for 12 hours.",
+                "operationId": "getYearInReviewRecommendations",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "year",
+                        "in": "query",
+                        "description": "Calendar year; defaults to the current year.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 2000,
+                            "maximum": 2100
+                        }
+                    },
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Recommended audiobooks, best first",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "year": {
+                                            "type": "integer"
+                                        },
+                                        "recommendations": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "reason": {
+                                                        "type": "string",
+                                                        "nullable": true,
+                                                        "description": "One sentence from the AI on why this suits the listener; null for shelf picks."
+                                                    },
+                                                    "source": {
+                                                        "type": "string",
+                                                        "enum": ["ai", "engine"]
+                                                    },
+                                                    "book": {
+                                                        "type": "object",
+                                                        "description": "The book as returned in book lists."
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/statistics/overview": {
             "get": {
                 "tags": ["Statistics"],

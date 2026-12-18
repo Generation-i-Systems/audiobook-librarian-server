@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Auth;
 use App\Services\BookCompletionService;
 use App\Services\ControllerDatabaseService as ControllerDatabase;
 use App\Services\ListeningActivityService;
+use App\Services\BookDataTransformer;
+use App\Services\Recommendations\YearInReviewRecommendationService;
 use App\Services\YearInReviewService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -72,6 +74,40 @@ class StatisticsController extends Controller
             (string) $request->header('X-Device-ID', 'unknown'),
             (int) ($validated['year'] ?? now()->year),
         ));
+    }
+
+    public function getYearInReviewRecommendations(
+        Request $request,
+        YearInReviewRecommendationService $recommendations,
+        BookDataTransformer $transformer,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'year' => 'nullable|integer|min:2000|max:2100',
+        ]);
+        $year = (int) ($validated['year'] ?? now()->year);
+        $userId = Auth::id();
+        if ($userId === null) {
+            return response()->json(['year' => $year, 'recommendations' => []]);
+        }
+
+        $picks = collect($recommendations->recommend($userId, (string) $request->header('X-Device-ID', 'unknown'), $year));
+        $books = Book::query()
+            ->with(['authors', 'narrators', 'series', 'genres'])
+            ->whereIn('id', $picks->pluck('book_id'))
+            ->get()
+            ->keyBy('id');
+
+        return response()->json([
+            'year' => $year,
+            'recommendations' => $picks
+                ->filter(fn (array $pick): bool => $books->has($pick['book_id']))
+                ->map(fn (array $pick): array => [
+                    'reason' => $pick['reason'],
+                    'source' => $pick['source'],
+                    'book' => $transformer->toBookListItem($books->get($pick['book_id']), $userId),
+                ])
+                ->values(),
+        ]);
     }
 
     public function getOverview(Request $request): JsonResponse
