@@ -30,6 +30,22 @@ class ClockMerge
     }
 
     /**
+     * A record is deleted when its latest delete clock is newer than every other clock of the record.
+     *
+     * @param array<string, string> $clocks
+     */
+    public static function isDeleted(array $clocks): bool
+    {
+        $deleted = $clocks[ChangeRecorder::DELETED] ?? null;
+        if ($deleted === null) {
+            return false;
+        }
+        unset($clocks[ChangeRecorder::DELETED]);
+
+        return $clocks === [] || HybridLogicalClock::compare($deleted, max($clocks)) > 0;
+    }
+
+    /**
      * @return array<string, string>
      */
     public static function stored(string $entity, string $uuid): array
