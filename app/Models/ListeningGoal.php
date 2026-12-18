@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -34,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ListeningGoal extends Model
 {
     use HasFactory;
+    use HasSyncUuid;
 
     protected $fillable = [
         'user_id', 'period_type', 'metric', 'target_minutes',

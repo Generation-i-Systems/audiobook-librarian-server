@@ -12,11 +12,16 @@ use App\Models\Bookmark;
 use App\Models\FavoriteAuthor;
 use App\Models\Genre;
 use App\Models\ListeningEvent;
+use App\Models\ListeningGoal;
 use App\Models\Narrator;
 use App\Models\Publisher;
 use App\Models\Series;
 use App\Models\User;
 use App\Models\UserBookStatus;
+use App\Models\UserList;
+use App\Models\UserListInvite;
+use App\Models\UserListItem;
+use App\Models\UserListMember;
 
 class SyncSchema
 {
@@ -127,6 +132,65 @@ class SyncSchema
                 ],
                 'relations' => [
                     'user' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'user_id'],
+                    'book' => ['type' => self::RELATION_ONE, 'entity' => 'books', 'column' => 'book_id'],
+                ],
+            ],
+            'user_lists' => [
+                'model' => UserList::class,
+                'hard_delete' => true,
+                'fields' => ['string_id', 'name', 'description', 'sort_mode', 'is_default', 'created_at', 'updated_at'],
+                'relations' => [
+                    'user' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'user_id'],
+                ],
+            ],
+            'user_list_items' => [
+                'model' => UserListItem::class,
+                'keys' => [
+                    ['name' => 'list', 'column' => 'user_list_id', 'entity' => 'user_lists'],
+                    ['name' => 'book', 'column' => 'book_id', 'entity' => 'books'],
+                ],
+                'hard_delete' => true,
+                'fields' => ['added_at', 'position', 'note', 'updated_at'],
+                'relations' => [
+                    'addedBy' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'added_by'],
+                ],
+            ],
+            'user_list_members' => [
+                'model' => UserListMember::class,
+                'keys' => [
+                    ['name' => 'list', 'column' => 'user_list_id', 'entity' => 'user_lists'],
+                    ['name' => 'user', 'column' => 'user_id', 'entity' => 'users'],
+                ],
+                'hard_delete' => true,
+                'fields' => ['role', 'status', 'invited_via', 'created_at', 'accepted_at'],
+                'relations' => [
+                    'inviter' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'invited_by'],
+                ],
+            ],
+            'user_list_invites' => [
+                'model' => UserListInvite::class,
+                'keys' => [
+                    ['name' => 'list', 'column' => 'user_list_id', 'entity' => 'user_lists'],
+                    ['name' => 'code', 'column' => 'code'],
+                ],
+                'hard_delete' => true,
+                'fields' => ['role', 'expires_at', 'revoked_at', 'use_count', 'created_at'],
+                'relations' => [
+                    'creator' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'created_by'],
+                ],
+            ],
+            'listening_goals' => [
+                'model' => ListeningGoal::class,
+                'hard_delete' => true,
+                'fields' => [
+                    'period_type', 'metric', 'target_minutes', 'book_title', 'book_author', 'start_date', 'end_date',
+                    'is_active',
+                ],
+                'relations' => [
+                    'user' => ['type' => self::RELATION_ONE, 'entity' => 'users', 'column' => 'user_id'],
+                    'genre' => ['type' => self::RELATION_ONE, 'entity' => 'genres', 'column' => 'genre_id'],
+                    'series' => ['type' => self::RELATION_ONE, 'entity' => 'series', 'column' => 'series_id'],
+                    'author' => ['type' => self::RELATION_ONE, 'entity' => 'authors', 'column' => 'author_id'],
                     'book' => ['type' => self::RELATION_ONE, 'entity' => 'books', 'column' => 'book_id'],
                 ],
             ],

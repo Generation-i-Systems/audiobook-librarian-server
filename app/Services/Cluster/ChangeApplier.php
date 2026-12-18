@@ -59,7 +59,8 @@ class ChangeApplier
     {
         $model = (new $modelClass())->newQuery()->withoutGlobalScope(SoftDeletingScope::class)
             ->where('sync_uuid', $uuid)->first();
-        if ($model === null && array_diff(SyncSchema::fields($entity), array_keys($fields)) !== []) {
+        if ($model === null && ! isset($fields[ChangeRecorder::DELETED])
+            && array_diff(SyncSchema::fields($entity), array_keys($fields)) !== []) {
             Log::warning('Cluster: skipped a partial change for a record this server does not have', [
                 'entity' => $entity,
                 'uuid' => $uuid,
@@ -71,6 +72,22 @@ class ChangeApplier
         $stored = ClockMerge::stored($entity, $uuid);
         $won = ClockMerge::winners($fields, $stored);
         $wonRelations = ClockMerge::winners($relations, $stored, '@');
+        $clocks = array_merge(
+            $stored,
+            array_map(static fn (array $pair): string => $pair[1], $won),
+            array_combine(
+                array_map(static fn (string $name): string => '@' . $name, array_keys($wonRelations)),
+                array_map(static fn (array $pair): string => $pair[1], $wonRelations)
+            )
+        );
+        if (ClockMerge::isDeleted($clocks)) {
+            return $this->applyDeletion($model, $entity, $uuid, $won, $wonRelations);
+        }
+        if ($model === null && $this->referencesUnknownRecord($entity, $wonRelations)) {
+            Log::warning('Cluster: skipped a change that references unknown records', ['entity' => $entity, 'uuid' => $uuid]);
+
+            return [];
+        }
         $model ??= (new $modelClass())->forceFill(['sync_uuid' => $uuid]);
 
         foreach ($won as $field => [$value]) {
@@ -95,6 +112,40 @@ class ChangeApplier
         $this->storeClocks($entity, $uuid, $model, $won, $wonRelations);
 
         return array_merge(array_keys($won), array_keys($wonRelations));
+    }
+
+    /**
+     * @param array<string, array{0: mixed, 1: string}> $won
+     * @param array<string, array{0: mixed, 1: string}> $wonRelations
+     * @return array<int, string>
+     */
+    private function applyDeletion(?Model $model, string $entity, string $uuid, array $won, array $wonRelations): array
+    {
+        $model?->delete();
+        foreach ($won as $field => [, $hlc]) {
+            ClockMerge::put($entity, $uuid, $field, $hlc, null);
+        }
+        foreach ($wonRelations as $name => [, $hlc]) {
+            ClockMerge::put($entity, $uuid, '@' . $name, $hlc, null);
+        }
+
+        return array_merge(array_keys($won), array_keys($wonRelations));
+    }
+
+    /**
+     * @param array<string, array{0: mixed, 1: string}> $wonRelations
+     */
+    private function referencesUnknownRecord(string $entity, array $wonRelations): bool
+    {
+        foreach ($wonRelations as $name => [$value]) {
+            $definition = SyncSchema::relations($entity)[$name];
+            if ($definition['type'] === SyncSchema::RELATION_ONE && $value !== null
+                && $this->resolveOne($definition['entity'], $value) === null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function syncRelation(Model $model, string $name, mixed $value): void

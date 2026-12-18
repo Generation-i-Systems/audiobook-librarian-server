@@ -10,7 +10,9 @@ use App\Models\Genre;
 use App\Models\Narrator;
 use App\Models\Publisher;
 use App\Models\Series;
+use App\Models\ListeningGoal;
 use App\Models\User;
+use App\Models\UserList;
 use App\Services\Cluster\SyncedTables;
 use App\Services\Cluster\SyncUuidBackfill;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -49,9 +51,29 @@ class SyncUuidTest extends TestCase
     #[DataProvider('syncedModels')]
     public function testCreatingARecordAssignsAUuid(string $class): void
     {
-        $model = $class::factory()->create();
+        $model = $this->createRecord($class);
 
-        $this->assertTrue(Str::isUuid((string) $model->fresh()->sync_uuid));
+        $this->assertTrue(Str::isUuid((string) $model->fresh()->getAttribute('sync_uuid')));
+    }
+
+    /**
+     * @param class-string<\Illuminate\Database\Eloquent\Model> $class
+     */
+    private function createRecord(string $class): \Illuminate\Database\Eloquent\Model
+    {
+        $owner = User::factory()->create();
+
+        return match ($class) {
+            UserList::class => UserList::query()->create([
+                'user_id' => $owner->id, 'string_id' => (string) Str::uuid(), 'name' => 'List', 'sort_mode' => 'added',
+                'is_default' => false, 'created_at' => 1, 'updated_at' => 1,
+            ]),
+            ListeningGoal::class => ListeningGoal::query()->create([
+                'user_id' => $owner->id, 'period_type' => 'day', 'metric' => 'total_hours', 'target_minutes' => 30,
+                'is_active' => true,
+            ]),
+            default => \Illuminate\Database\Eloquent\Factories\Factory::factoryForModel($class)->create(),
+        };
     }
 
     public function testAnExplicitUuidIsKept(): void

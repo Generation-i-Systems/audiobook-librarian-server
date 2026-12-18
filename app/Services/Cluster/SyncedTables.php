@@ -7,10 +7,12 @@ namespace App\Services\Cluster;
 use App\Models\Author;
 use App\Models\Book;
 use App\Models\Genre;
+use App\Models\ListeningGoal;
 use App\Models\Narrator;
 use App\Models\Publisher;
 use App\Models\Series;
 use App\Models\User;
+use App\Models\UserList;
 
 class SyncedTables
 {
@@ -29,6 +31,8 @@ class SyncedTables
             'genres' => Genre::class,
             'publishers' => Publisher::class,
             'users' => User::class,
+            'user_lists' => UserList::class,
+            'listening_goals' => ListeningGoal::class,
         ];
     }
 

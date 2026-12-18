@@ -39,6 +39,12 @@ class UserListInvite extends Model
         return $this->belongsTo(UserList::class);
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
     public function isUsable(int $nowMs): bool
     {
         return $this->revoked_at === null && $this->expires_at > $nowMs;

@@ -1,6 +1,6 @@
 # Server clustering (application-layer sync)
 
-Status: phases 1-3 (identity, clock, capture, applier, signed feed, pull and peer commands) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+Status: phases 1-4 (identity, clock, capture, applier, signed feed, pull and peer commands, accounts, user rows, lists and goals) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
 last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
 
 Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
@@ -66,6 +66,12 @@ before the book that points to them, so a peer applying in cursor order always k
 flagged so they are not captured again. Bulk query-builder writes that bypass models are not captured; the importer
 and repair commands use models, and `cluster:rescan` re-emits a table by comparing hashes for anything else.
 
+### Hard deletes of records with a sync_uuid
+
+Reading lists and goals are removed for good rather than soft deleted. Their delete is recorded as `_deleted`, applied
+with the same rule as keyed records (delete when that clock is newer than every other clock), and stored even when the
+record was never seen here, so an older create that arrives later cannot bring it back.
+
 ### Keyed records (no sync_uuid)
 
 Large or composite-key tables are not given a `sync_uuid`. Their identity is a UUIDv5 of the entity name and key values
@@ -118,8 +124,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
 2. **Server identity and peers (done):** `cluster_state` (server id, last clock), `cluster_peers`, `sync_changes` outbox, `ClusterClock` (`nextStamp()`, `observe()`), models `ClusterPeer` (secret encrypted), `SyncChange`.
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
    merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). 
-4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) keyed rows: positions, progress, bookmarks, statuses, favorite authors, listening events (done); (c) still to do: lists and list items, goals (these need their own identity and delete handling) (large tables
-   get their UUID backfill and cursoring in this phase).
+4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) keyed rows: positions, progress, bookmarks, statuses, favorite authors, listening events (done); (c) reading lists (with items, members and invites) and listening goals (done). Lists and goals carry a `sync_uuid`; items, members and invites use keyed identities (list + book, user or code); hard deletes of lists and goals travel as `_deleted`. A goal's playlist link is not synced until playlists are.
 5. **Push:** queued push jobs with backoff, health status per peer.
 6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.
 7. **Hardening:** conflict log and admin view, `cluster:rescan`, replay and partition tests.

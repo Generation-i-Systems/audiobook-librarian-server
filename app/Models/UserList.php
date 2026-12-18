@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasSyncUuid;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\Auth;
  */
 class UserList extends Model
 {
+    use HasSyncUuid;
+
     public const ROLE_OWNER = 'owner';
     public const ROLE_EDITOR = 'editor';
     public const ROLE_VIEWER = 'viewer';
