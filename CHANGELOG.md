@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Year in Review and the statistics overview counted far fewer finished books than the player's stats page (19 instead of ~100 for one user). A finished book is rewound to the start, so its stored position (0) failed the "near the end" check and the finish was dropped. Finishes are now judged by the `BOOK_FINISH` event's own position and dated by it; books marked complete (`BOOK_MARK_COMPLETE`) count too, unless later unmarked.
 - `docs/librarian-json-format.md` now matches what `prepareBookDataForJson()` writes, and says how it differs from the player apps' own librarian.json (`id` is the server book id; chapter times are seconds relative to their file).
 - `--prefetch-status`/`--prefetch-show` crashed with "Array to string conversion" when a cached result stored `author` as a list; authors are now flattened for display.
 - Import crashed with `UnexpectedValueException ... Permission denied` when a book folder contained an unreadable subdirectory; the scan now skips it.

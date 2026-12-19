@@ -6,9 +6,11 @@ namespace Tests\Unit\Services;
 
 use App\Models\Book;
 use App\Models\BookPosition;
+use Database\Factories\ListeningEventFactory;
 use App\Models\User;
 use App\Models\UserBookStatus;
 use App\Services\BookCompletionService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -93,6 +95,83 @@ class BookCompletionServiceTest extends TestCase
 
         $this->assertFalse($dates->has($barelyStartedBook->id));
         $this->assertTrue($dates->has($genuinelyFinishedBook->id));
+    }
+
+    public function testGetCompletedBookDatesForUserCountsAFinishedBookRewoundToTheStartAtItsFinishTime(): void
+    {
+        // Regression: the player rewinds a finished book to 0, so the materialized position
+        // (position_ms=0, last_event_timestamp_ms=the rewind) failed the duration check and
+        // Year in Review counted 19 finished books where the stats page showed 102.
+        $durationSeconds = 36560;
+        $finishedAtMs = Carbon::create(2026, 11, 10, 17, 48)->getTimestampMs();
+        $rewoundAtMs = $finishedAtMs + 18000;
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+
+        $this->createListeningEvent($user->id, $book->id, 'BOOK_FINISH', $finishedAtMs, $durationSeconds * 1000);
+        $this->createListeningEvent($user->id, $book->id, 'SEEK', $rewoundAtMs, 0);
+        $this->createCompletedPosition($user->id, $book->id, 0, $rewoundAtMs);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame([$book->id => $finishedAtMs], $dates->map->getTimestampMs()->all());
+    }
+
+    public function testGetCompletedBookDatesForUserIgnoresAFinishEventFarShortOfTheBooksDurationAfterARewind(): void
+    {
+        $durationSeconds = 46628;
+        $strayFinishPositionMs = 37590;
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+        $finishedAtMs = now()->subHour()->getTimestampMs();
+
+        $this->createListeningEvent($user->id, $book->id, 'BOOK_FINISH', $finishedAtMs, $strayFinishPositionMs);
+        $this->createCompletedPosition($user->id, $book->id, 0, $finishedAtMs + 1000);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame([], $dates->all());
+    }
+
+    public function testGetCompletedBookDatesForUserCountsABookMarkedCompleteUnlessLaterUnmarked(): void
+    {
+        $markedAtMs = Carbon::create(2026, 3, 4, 12)->getTimestampMs();
+        $user = User::factory()->create();
+        $markedBook = Book::factory()->create(['duration' => 3600]);
+        $unmarkedBook = Book::factory()->create(['duration' => 3600]);
+
+        $this->createListeningEvent($user->id, $markedBook->id, 'BOOK_MARK_COMPLETE', $markedAtMs, 0);
+        $this->createListeningEvent($user->id, $unmarkedBook->id, 'BOOK_MARK_COMPLETE', $markedAtMs, 0);
+        $this->createListeningEvent($user->id, $unmarkedBook->id, 'BOOK_UNMARK_COMPLETE', $markedAtMs + 1000, 0);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame([$markedBook->id => $markedAtMs], $dates->map->getTimestampMs()->all());
+    }
+
+    private function createListeningEvent(int $userId, int $bookId, string $eventType, int $timestampMs, int $positionMs): void
+    {
+        ListeningEventFactory::new()->create([
+            'user_id' => $userId,
+            'book_id' => $bookId,
+            'event_type' => $eventType,
+            'timestamp_ms' => $timestampMs,
+            'position_ms' => $positionMs,
+        ]);
+    }
+
+    private function createCompletedPosition(int $userId, int $bookId, int $positionMs, int $lastEventTimestampMs): void
+    {
+        BookPosition::query()->create([
+            'user_id' => $userId,
+            'book_id' => $bookId,
+            'device_id' => 'device-1',
+            'position_ms' => $positionMs,
+            'progress_percentage' => 0,
+            'completed' => true,
+            'last_event_timestamp_ms' => $lastEventTimestampMs,
+            'last_event_id' => 'event-latest',
+        ]);
     }
 
     public function testGetInProgressBookIdsForUserIgnoresPhantomBookIds(): void

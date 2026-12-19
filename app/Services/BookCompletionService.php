@@ -7,16 +7,19 @@ namespace App\Services;
 use App\Models\Book;
 use App\Models\BookPosition;
 use App\Models\BookProgress;
+use App\Models\ListeningEvent;
 use App\Models\UserBookStatus;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Determines which books a user has finished and when, merging the three completion
- * sources that exist in this codebase: user_book_status.status='completed' (finished_at),
- * book_progress.completed=true (completed_at), and the modern event-sourced book_positions
- * completion path (last_event_timestamp_ms). When multiple sources have a date for the same
- * book, the latest date wins.
+ * Determines which books a user has finished and when, merging the completion sources that
+ * exist in this codebase: user_book_status.status='completed' (finished_at),
+ * book_progress.completed=true (completed_at), and the modern event-sourced path
+ * (BOOK_FINISH/BOOK_MARK_COMPLETE events, falling back to completed book_positions rows when
+ * no such event survives). When multiple sources have a date for the same book, the latest
+ * date wins.
  */
 class BookCompletionService
 {
@@ -27,6 +30,8 @@ class BookCompletionService
     // literal end (trailing silence/credits).
     // Also referenced by UserActivityService for the same sanity check on its admin display.
     public const MIN_COMPLETION_FRACTION = 0.9;
+
+    private const COMPLETION_EVENT_TYPES = ['BOOK_FINISH', 'BOOK_MARK_COMPLETE', 'BOOK_UNMARK_COMPLETE'];
 
     public function completedProgressQuery(?int $userId, string $deviceId, ?Carbon $startDate = null)
     {
@@ -70,29 +75,30 @@ class BookCompletionService
                 return [(int) $progress->book_id => Carbon::parse((string) $progress->completed_at)];
             });
 
-        // The modern event-sourced completion path (BOOK_FINISH -> PositionMaterializer) writes
-        // to book_positions, not book_progress/user_book_status. last_event_timestamp_ms is the
-        // client-reported time of the finishing event.
+        $positionDates = $this->eventCompletionDates($userId);
+
+        // Fallback for completed book_positions rows with no surviving finish/mark events:
+        // the materialized position is the only evidence, so it must itself be near the end.
         $positionRows = BookPosition::query()
             ->where('user_id', $userId)
             ->where('completed', true)
+            ->whereNotIn('book_id', $this->completionEventQuery($userId)->select('book_id'))
             ->get(['book_id', 'position_ms', 'last_event_timestamp_ms']);
 
         $durationSecondsByBookId = Book::query()
             ->whereIn('id', $positionRows->pluck('book_id')->unique())
             ->pluck('duration', 'id');
 
-        $positionDates = $positionRows
-            ->filter(function (BookPosition $position) use ($durationSecondsByBookId): bool {
-                $durationSeconds = $durationSecondsByBookId->get((int) $position->book_id);
-                if ($durationSeconds === null || $durationSeconds <= 0) {
-                    return true;
-                }
-
-                return $position->position_ms >= $durationSeconds * 1000 * self::MIN_COMPLETION_FRACTION;
-            })
-            ->mapWithKeys(function (BookPosition $position): array {
-                return [(int) $position->book_id => Carbon::createFromTimestampMs((int) $position->last_event_timestamp_ms)];
+        $positionRows
+            ->filter(fn (BookPosition $position): bool => $this->isPlausibleFinishPosition(
+                (int) $position->position_ms,
+                $durationSecondsByBookId->get((int) $position->book_id),
+            ))
+            ->each(function (BookPosition $position) use ($positionDates): void {
+                $positionDates->put(
+                    (int) $position->book_id,
+                    Carbon::createFromTimestampMs((int) $position->last_event_timestamp_ms),
+                );
             });
 
         $merged = $statusDates;
@@ -136,6 +142,58 @@ class BookCompletionService
         // Collection's `only()` override calls ->getKey() on each item expecting a model,
         // so it must be converted to a plain Collection before filtering by key here.
         return collect($merged->all())->only($validIds);
+    }
+
+    /** @return Builder<ListeningEvent> */
+    private function completionEventQuery(int $userId): Builder
+    {
+        return ListeningEvent::query()
+            ->where('user_id', $userId)
+            ->whereNotNull('book_id')
+            ->whereIn('event_type', self::COMPLETION_EVENT_TYPES);
+    }
+
+    /**
+     * Finish dates from BOOK_FINISH and BOOK_MARK_COMPLETE events, judged by the event itself
+     * rather than the materialized position: players rewind a finished book to the start, so
+     * the current position says nothing about whether the finish was genuine. A later
+     * BOOK_UNMARK_COMPLETE cancels the finish.
+     *
+     * @return Collection<int, Carbon>
+     */
+    private function eventCompletionDates(int $userId): Collection
+    {
+        $events = $this->completionEventQuery($userId)
+            ->get(['book_id', 'event_type', 'position_ms', 'timestamp_ms']);
+
+        $durationSecondsByBookId = Book::query()
+            ->whereIn('id', $events->pluck('book_id')->unique())
+            ->pluck('duration', 'id');
+
+        $unmarkedAtMsByBookId = $events->where('event_type', 'BOOK_UNMARK_COMPLETE')
+            ->groupBy('book_id')
+            ->map(fn (Collection $unmarks): int => (int) $unmarks->max('timestamp_ms'));
+
+        return collect($events
+            ->filter(fn (ListeningEvent $event): bool => $event->event_type === 'BOOK_MARK_COMPLETE'
+                || ($event->event_type === 'BOOK_FINISH' && $this->isPlausibleFinishPosition(
+                    (int) $event->position_ms,
+                    $durationSecondsByBookId->get((int) $event->book_id),
+                )))
+            ->groupBy('book_id')
+            ->map(fn (Collection $finishes): int => (int) $finishes->max('timestamp_ms'))
+            ->all())
+            ->filter(fn (int $finishedAtMs, int $bookId): bool => $finishedAtMs > ($unmarkedAtMsByBookId->get($bookId) ?? 0))
+            ->map(fn (int $finishedAtMs): Carbon => Carbon::createFromTimestampMs($finishedAtMs));
+    }
+
+    private function isPlausibleFinishPosition(int $positionMs, int|float|string|null $durationSeconds): bool
+    {
+        if ($durationSeconds === null || (float) $durationSeconds <= 0) {
+            return true;
+        }
+
+        return $positionMs >= (float) $durationSeconds * 1000 * self::MIN_COMPLETION_FRACTION;
     }
 
     /** @param array<int, int> $bookIds */
