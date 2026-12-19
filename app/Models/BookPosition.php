@@ -33,6 +33,8 @@ class BookPosition extends Model
         'completed',
         'last_event_timestamp_ms',
         'last_event_id',
+        'furthest_position_ms',
+        'furthest_position_at_ms',
     ];
 
     protected $casts = [
@@ -41,6 +43,8 @@ class BookPosition extends Model
         'current_chapter' => 'integer',
         'completed' => 'boolean',
         'last_event_timestamp_ms' => 'integer',
+        'furthest_position_ms' => 'integer',
+        'furthest_position_at_ms' => 'integer',
     ];
 
     public function user(): BelongsTo

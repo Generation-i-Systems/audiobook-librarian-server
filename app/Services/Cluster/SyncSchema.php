@@ -73,7 +73,7 @@ class SyncSchema
                 'hard_delete' => true,
                 'fields' => [
                     'position_ms', 'progress_percentage', 'current_chapter', 'current_chapter_name', 'completed',
-                    'last_event_timestamp_ms', 'last_event_id',
+                    'last_event_timestamp_ms', 'last_event_id', 'furthest_position_ms', 'furthest_position_at_ms',
                 ],
                 'relations' => [],
             ],

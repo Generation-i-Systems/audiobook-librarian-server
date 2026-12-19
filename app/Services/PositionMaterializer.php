@@ -40,7 +40,13 @@ class PositionMaterializer
             ->where('device_id', $eventData['device_id'])
             ->first();
 
+        $furthest = $this->furthestPosition($existing, (int) $eventData['position_ms'], (int) $eventData['timestamp_ms']);
+
         if ($existing && $existing->last_event_timestamp_ms >= $eventData['timestamp_ms']) {
+            if ($furthest !== []) {
+                $existing->update($furthest);
+            }
+
             return false;
         }
 
@@ -50,6 +56,7 @@ class PositionMaterializer
             'position_ms' => $eventData['position_ms'],
             'last_event_timestamp_ms' => $eventData['timestamp_ms'],
             'last_event_id' => $eventData['id'],
+            ...$furthest,
         ];
 
         if (isset($metadata['chapterIndex'])) {
@@ -80,6 +87,21 @@ class PositionMaterializer
         $justStarted = ! $hadAnyPriorPosition && ($eventData['position_ms'] ?? 0) > 0;
 
         return $justFinished || $justStarted;
+    }
+
+    /**
+     * The furthest-position columns to write when this event goes further into the book than any
+     * earlier one, whatever order the events arrive in.
+     *
+     * @return array{furthest_position_ms?: int, furthest_position_at_ms?: int}
+     */
+    private function furthestPosition(?BookPosition $existing, int $positionMs, int $timestampMs): array
+    {
+        if ($existing !== null && $existing->furthest_position_ms !== null && $positionMs <= $existing->furthest_position_ms) {
+            return [];
+        }
+
+        return ['furthest_position_ms' => $positionMs, 'furthest_position_at_ms' => $timestampMs];
     }
 
     /**
