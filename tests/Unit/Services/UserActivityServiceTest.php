@@ -293,6 +293,47 @@ class UserActivityServiceTest extends TestCase
     }
 
     #[Test]
+    public function showsABookListenedToTheEndAndRewoundAsFinished(): void
+    {
+        $durationSeconds = 3600;
+        $service = new UserActivityService();
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['title' => 'Rewound After Listening', 'duration' => $durationSeconds]);
+
+        ListeningEvent::query()->create([
+            'id' => 'evt-rewind',
+            'user_id' => $user->id,
+            'book_id' => $book->id,
+            'event_type' => 'SEEK',
+            'timestamp_ms' => now()->getTimestampMs(),
+            'position_ms' => 0,
+            'metadata' => [],
+            'device_id' => 'device-1',
+            'timezone' => 'UTC',
+            'sync_status' => 'synced',
+            'created_at' => now()->getTimestampMs(),
+            'synced_at' => now()->getTimestampMs(),
+        ]);
+
+        \App\Models\BookPosition::query()->create([
+            'user_id' => $user->id,
+            'book_id' => $book->id,
+            'device_id' => 'device-1',
+            'position_ms' => 0,
+            'progress_percentage' => 0,
+            'completed' => false,
+            'last_event_timestamp_ms' => now()->getTimestampMs(),
+            'last_event_id' => 'evt-rewind',
+            'furthest_position_ms' => ($durationSeconds - 120) * 1000,
+            'furthest_position_at_ms' => now()->subMinute()->getTimestampMs(),
+        ]);
+
+        $activity = $service->getUserActivityData((string) $user->id);
+
+        $this->assertSame('Finished', $activity['progress'][0]['status']);
+    }
+
+    #[Test]
     public function doesNotTrustAPhantomBookIdsCompletedFlag(): void
     {
         // Regression: a phantom book_id (never matched to a real catalog book) had its

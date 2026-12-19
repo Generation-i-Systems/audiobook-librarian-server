@@ -79,6 +79,8 @@ class UserActivityService
                 ->groupBy('book_id')
                 ->map(fn ($rows) => $rows->sortByDesc('last_event_timestamp_ms')->first());
 
+            $finishedBookIds = app(BookCompletionService::class)->getCompletedBookDatesForUser((int) $userId);
+
             $derivedProgress = $latestEventsByBookId->map(function (
                 ListeningEvent $latest,
                 $bookId
@@ -86,7 +88,8 @@ class UserActivityService
                 $positionsByBookId,
                 $finishEventsByBookId,
                 $bookIdsWithRealPlayback,
-                $booksById
+                $booksById,
+                $finishedBookIds
             ) {
                 /** @var Book|null $book */
                 $book = $booksById->get($bookId);
@@ -104,16 +107,12 @@ class UserActivityService
                 // checked against a duration at all, so it isn't trustworthy either.
                 if ($position !== null && $book instanceof Book && $book->duration) {
                     $percentage = $this->clampPercentage(($position->position_ms / ($book->duration * 1000)) * 100);
-                    // A position far short of the book's duration can't be a genuine finish —
-                    // e.g. a stray/erroneous BOOK_FINISH event (see BookCompletionService).
-                    $isPlausibleCompletion = $position->position_ms >= $book->duration * 1000 * BookCompletionService::MIN_COMPLETION_FRACTION;
-
                     return [
                         'book_id' => $bookId,
                         'book_title' => $title,
                         'percentage' => $percentage,
                         'last_listened_at' => Carbon::createFromTimestampMs((int) $position->last_event_timestamp_ms),
-                        'status' => ($position->completed && $isPlausibleCompletion) ? 'Finished' : 'In Progress',
+                        'status' => $finishedBookIds->has((int) $bookId) ? 'Finished' : 'In Progress',
                     ];
                 }
 

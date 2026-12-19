@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Book;
+use App\Models\BookPosition;
 use App\Models\User;
 use App\Models\UserBookStatus;
 use App\Models\UserRecommendation;
@@ -71,6 +72,36 @@ class UserLibrarySessionAuthTest extends TestCase
         $response->assertOk();
         $response->assertSee('Finished Novel');
         $response->assertDontSee('Still Queued');
+    }
+
+    public function testHistoryListsABookListenedToTheEndWithoutAFinishedStatus(): void
+    {
+        $durationSeconds = 3600;
+        $user = User::factory()->create(['role' => 'library-user']);
+        $listened = Book::factory()->create([
+            'title' => 'Listened To The End',
+            'duration' => $durationSeconds,
+            'directory_exists' => true,
+            'needs_review' => false,
+        ]);
+        BookPosition::query()->create([
+            'user_id' => $user->id,
+            'book_id' => $listened->id,
+            'device_id' => 'device-1',
+            'position_ms' => 0,
+            'progress_percentage' => 0,
+            'completed' => false,
+            'last_event_timestamp_ms' => now()->getTimestampMs(),
+            'last_event_id' => 'rewind',
+            'furthest_position_ms' => ($durationSeconds - 60) * 1000,
+            'furthest_position_at_ms' => now()->subDay()->getTimestampMs(),
+        ]);
+
+        $this->loginWithRealSession($user);
+        $response = $this->get(route('my-library.history'));
+
+        $response->assertOk();
+        $response->assertSee('Listened To The End');
     }
 
     public function testQueueAndWishlistAndGoalsListTheirStatuses(): void

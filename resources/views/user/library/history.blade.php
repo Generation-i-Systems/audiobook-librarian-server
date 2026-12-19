@@ -50,10 +50,10 @@
                             </td>
                             <td class="px-5 py-5 border-b border-gray-200 bg-white text-sm">
                                 <p class="text-gray-900 whitespace-no-wrap">
-                                    {{ $status->finished_at ? $status->finished_at->format('M d, Y') : 'Unknown' }}
+                                    {{ $status->finished_at->format('M d, Y') }}
                                 </p>
                                 <p class="text-gray-500 text-xs">
-                                    {{ $status->finished_at ? $status->finished_at->diffForHumans() : '' }}
+                                    {{ $status->finished_at->diffForHumans() }}
                                 </p>
                             </td>
                             <td class="px-5 py-5 border-b border-gray-200 bg-white text-sm">

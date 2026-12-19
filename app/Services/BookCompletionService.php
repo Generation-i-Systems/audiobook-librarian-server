@@ -31,6 +31,11 @@ class BookCompletionService
     // Also referenced by UserActivityService for the same sanity check on its admin display.
     public const MIN_COMPLETION_FRACTION = 0.9;
 
+    // A book listened to this far counts as finished even without a finish event or mark.
+    public const LISTENED_TO_END_FRACTION = 0.95;
+
+    public const LISTENED_TO_END_REMAINING_MS = 300000;
+
     private const COMPLETION_EVENT_TYPES = ['BOOK_FINISH', 'BOOK_MARK_COMPLETE', 'BOOK_UNMARK_COMPLETE'];
 
     public function completedProgressQuery(?int $userId, string $deviceId, ?Carbon $startDate = null)
@@ -103,19 +108,19 @@ class BookCompletionService
 
         $merged = $statusDates;
 
-        foreach ($progressDates as $bookId => $date) {
-            $existing = $merged->get($bookId);
-            if (! $existing instanceof Carbon || $date->gt($existing)) {
-                $merged->put($bookId, $date);
+        foreach ([$progressDates, $positionDates, $this->listenedToEndDates($userId)] as $sourceDates) {
+            foreach ($sourceDates as $bookId => $date) {
+                $existing = $merged->get($bookId);
+                if (! $existing instanceof Carbon || $date->gt($existing)) {
+                    $merged->put($bookId, $date);
+                }
             }
         }
 
-        foreach ($positionDates as $bookId => $date) {
-            $existing = $merged->get($bookId);
-            if (! $existing instanceof Carbon || $date->gt($existing)) {
-                $merged->put($bookId, $date);
-            }
-        }
+        $unmarkedAtMsByBookId = $this->unmarkedAtMsByBookId($userId);
+        $merged = $merged->filter(
+            fn (Carbon $date, int $bookId): bool => $date->getTimestampMs() > ($unmarkedAtMsByBookId->get($bookId) ?? 0)
+        );
 
         if ($genreId !== null) {
             $genreBookIds = Book::whereHas('genres', function ($query) use ($genreId): void {
@@ -144,6 +149,35 @@ class BookCompletionService
         return collect($merged->all())->only($validIds);
     }
 
+    /**
+     * The user's finished books, most recently finished first, for the reading history page.
+     *
+     * @return Collection<int, object{book: Book, finished_at: Carbon, read_count: int}>
+     */
+    public function getFinishedHistoryForUser(int $userId): Collection
+    {
+        $dates = $this->getCompletedBookDatesForUser($userId)->sortDesc();
+        $books = Book::query()->whereIn('id', $dates->keys())->get()->keyBy('id');
+        $readCounts = UserBookStatus::query()
+            ->where('user_id', $userId)
+            ->whereIn('book_id', $dates->keys())
+            ->pluck('read_count', 'book_id');
+
+        $history = collect();
+        foreach ($dates as $bookId => $date) {
+            $book = $books->get($bookId);
+            if ($book instanceof Book) {
+                $history->push((object) [
+                    'book' => $book,
+                    'finished_at' => $date,
+                    'read_count' => max(1, (int) $readCounts->get($bookId, 0)),
+                ]);
+            }
+        }
+
+        return $history;
+    }
+
     /** @return Builder<ListeningEvent> */
     private function completionEventQuery(int $userId): Builder
     {
@@ -156,35 +190,107 @@ class BookCompletionService
     /**
      * Finish dates from BOOK_FINISH and BOOK_MARK_COMPLETE events, judged by the event itself
      * rather than the materialized position: players rewind a finished book to the start, so
-     * the current position says nothing about whether the finish was genuine. A later
-     * BOOK_UNMARK_COMPLETE cancels the finish.
+     * the current position says nothing about whether the finish was genuine.
      *
      * @return Collection<int, Carbon>
      */
     private function eventCompletionDates(int $userId): Collection
     {
         $events = $this->completionEventQuery($userId)
+            ->whereIn('event_type', ['BOOK_FINISH', 'BOOK_MARK_COMPLETE'])
+            ->toBase()
             ->get(['book_id', 'event_type', 'position_ms', 'timestamp_ms']);
 
         $durationSecondsByBookId = Book::query()
             ->whereIn('id', $events->pluck('book_id')->unique())
             ->pluck('duration', 'id');
 
-        $unmarkedAtMsByBookId = $events->where('event_type', 'BOOK_UNMARK_COMPLETE')
-            ->groupBy('book_id')
-            ->map(fn (Collection $unmarks): int => (int) $unmarks->max('timestamp_ms'));
-
-        return collect($events
-            ->filter(fn (ListeningEvent $event): bool => $event->event_type === 'BOOK_MARK_COMPLETE'
+        return $events
+            ->filter(fn (object $event): bool => $event->event_type === 'BOOK_MARK_COMPLETE'
                 || ($event->event_type === 'BOOK_FINISH' && $this->isPlausibleFinishPosition(
                     (int) $event->position_ms,
                     $durationSecondsByBookId->get((int) $event->book_id),
                 )))
             ->groupBy('book_id')
-            ->map(fn (Collection $finishes): int => (int) $finishes->max('timestamp_ms'))
-            ->all())
-            ->filter(fn (int $finishedAtMs, int $bookId): bool => $finishedAtMs > ($unmarkedAtMsByBookId->get($bookId) ?? 0))
-            ->map(fn (int $finishedAtMs): Carbon => Carbon::createFromTimestampMs($finishedAtMs));
+            ->map(fn (Collection $finishes): Carbon => Carbon::createFromTimestampMs((int) $finishes->max('timestamp_ms')));
+    }
+
+    /** @return Collection<int, int> book_id => latest BOOK_UNMARK_COMPLETE time */
+    private function unmarkedAtMsByBookId(int $userId): Collection
+    {
+        return $this->completionEventQuery($userId)
+            ->where('event_type', 'BOOK_UNMARK_COMPLETE')
+            ->toBase()
+            ->get(['book_id', 'timestamp_ms'])
+            ->groupBy('book_id')
+            ->map(fn (Collection $unmarks): int => (int) $unmarks->max('timestamp_ms'));
+    }
+
+    /**
+     * Books the user listened to within {@see isListenedToEnd()} of the end on any device, dated
+     * by when they got there. Rows not yet backfilled have no furthest position, so their current
+     * position stands in for it.
+     *
+     * @return Collection<int, Carbon>
+     */
+    private function listenedToEndDates(int $userId): Collection
+    {
+        $positions = BookPosition::query()
+            ->where('user_id', $userId)
+            ->where(fn ($query) => $query->where('furthest_position_ms', '>', 0)->orWhere('position_ms', '>', 0))
+            ->get(['book_id', 'position_ms', 'last_event_timestamp_ms', 'furthest_position_ms', 'furthest_position_at_ms']);
+
+        $durationSecondsByBookId = Book::query()
+            ->whereIn('id', $positions->pluck('book_id')->unique())
+            ->pluck('duration', 'id');
+
+        $dates = collect();
+        foreach ($positions as $position) {
+            $durationSeconds = $durationSecondsByBookId->get((int) $position->book_id);
+            $reached = [
+                [$position->furthest_position_ms, $position->furthest_position_at_ms],
+                [$position->position_ms, $position->last_event_timestamp_ms],
+            ];
+            foreach ($reached as [$positionMs, $atMs]) {
+                if ($atMs !== null && self::isListenedToEnd((int) $positionMs, $durationSeconds)) {
+                    $this->putLatest($dates, (int) $position->book_id, Carbon::createFromTimestampMs((int) $atMs));
+                }
+            }
+        }
+
+        return $dates;
+    }
+
+    /**
+     * Whether a listening position counts as having finished the book: at least 95% through, or
+     * within five minutes of the end. Unknown durations never count.
+     */
+    public static function isListenedToEnd(int $positionMs, int|float|string|null $durationSeconds): bool
+    {
+        if ($durationSeconds === null || (float) $durationSeconds <= 0 || $positionMs <= 0) {
+            return false;
+        }
+
+        return $positionMs >= self::listenedToEndThresholdMs($durationSeconds);
+    }
+
+    private static function listenedToEndThresholdMs(int|float|string|null $durationSeconds): int
+    {
+        $durationMs = (float) $durationSeconds * 1000;
+
+        return (int) ceil(min(
+            $durationMs * self::LISTENED_TO_END_FRACTION,
+            $durationMs - self::LISTENED_TO_END_REMAINING_MS,
+        ));
+    }
+
+    /** @param Collection<int, Carbon> $dates */
+    private function putLatest(Collection $dates, int $bookId, Carbon $date): void
+    {
+        $existing = $dates->get($bookId);
+        if (! $existing instanceof Carbon || $date->gt($existing)) {
+            $dates->put($bookId, $date);
+        }
     }
 
     private function isPlausibleFinishPosition(int $positionMs, int|float|string|null $durationSeconds): bool

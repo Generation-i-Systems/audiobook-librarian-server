@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\BookCompletionService;
 use App\Services\BookTagService;
 use Illuminate\Support\Facades\Auth;
 
 class UserLibraryController extends Controller
 {
-    public function __construct(private readonly BookTagService $bookTagService)
-    {
+    public function __construct(
+        private readonly BookTagService $bookTagService,
+        private readonly BookCompletionService $bookCompletionService,
+    ) {
     }
 
     /**
@@ -48,12 +51,7 @@ class UserLibraryController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
-        $history = $user->bookStatuses()
-            ->with('book')
-            ->where('status', 'completed')
-            ->whereNotNull('finished_at')
-            ->orderByDesc('finished_at')
-            ->get();
+        $history = $this->bookCompletionService->getFinishedHistoryForUser((int) $user->id);
 
         return view('user.library.history', compact('history'));
     }

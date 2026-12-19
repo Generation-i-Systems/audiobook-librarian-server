@@ -10,6 +10,7 @@ use Database\Factories\ListeningEventFactory;
 use App\Models\User;
 use App\Models\UserBookStatus;
 use App\Services\BookCompletionService;
+use App\Services\PositionMaterializer;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -149,6 +150,79 @@ class BookCompletionServiceTest extends TestCase
         $this->assertSame([$markedBook->id => $markedAtMs], $dates->map->getTimestampMs()->all());
     }
 
+    /**
+     * @return array<string, array{int, int, bool}>
+     */
+    public static function listenedToEndProvider(): array
+    {
+        $tenHours = 36000;
+        $oneHour = 3600;
+
+        return [
+            'past 95 percent of a long book' => [$tenHours, (int) ($tenHours * 1000 * 0.951), true],
+            'exactly 95 percent' => [$tenHours, (int) ($tenHours * 1000 * 0.95), true],
+            'short of 95 percent with over five minutes left' => [$tenHours, (int) ($tenHours * 1000 * 0.94), false],
+            'five minutes left of a short book below 95 percent' => [$oneHour, ($oneHour - 300) * 1000, true],
+            'just over five minutes left of a short book' => [$oneHour, ($oneHour - 301) * 1000, false],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('listenedToEndProvider')]
+    public function testGetCompletedBookDatesForUserCountsABookListenedPast95PercentOrWithinFiveMinutesOfTheEnd(
+        int $durationSeconds,
+        int $furthestPositionMs,
+        bool $expectedFinished,
+    ): void {
+        $reachedAtMs = Carbon::create(2026, 5, 6, 7)->getTimestampMs();
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+
+        $this->materializeEvent($user->id, $book->id, 'PLAY_PAUSE', $reachedAtMs, $furthestPositionMs);
+        $this->materializeEvent($user->id, $book->id, 'SEEK', $reachedAtMs + 1000, 0);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame($expectedFinished ? [$book->id => $reachedAtMs] : [], $dates->map->getTimestampMs()->all());
+    }
+
+    public function testGetCompletedBookDatesForUserCountsASyncedPositionNearTheEndWithoutAnyEvent(): void
+    {
+        $durationSeconds = 36000;
+        $syncedAtMs = Carbon::create(2026, 8, 9, 10)->getTimestampMs();
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+
+        BookPosition::query()->create([
+            'user_id' => $user->id,
+            'book_id' => $book->id,
+            'device_id' => 'device-1',
+            'position_ms' => ($durationSeconds - 60) * 1000,
+            'progress_percentage' => 99,
+            'completed' => false,
+            'last_event_timestamp_ms' => $syncedAtMs,
+            'last_event_id' => 'position-sync',
+        ]);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame([$book->id => $syncedAtMs], $dates->map->getTimestampMs()->all());
+    }
+
+    public function testGetCompletedBookDatesForUserDropsABookListenedToTheEndThenUnmarked(): void
+    {
+        $durationSeconds = 3600;
+        $reachedAtMs = Carbon::create(2026, 5, 6, 7)->getTimestampMs();
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+
+        $this->createListeningEvent($user->id, $book->id, 'BOOK_FINISH', $reachedAtMs, $durationSeconds * 1000);
+        $this->createListeningEvent($user->id, $book->id, 'BOOK_UNMARK_COMPLETE', $reachedAtMs + 1000, 0);
+
+        $dates = (new BookCompletionService())->getCompletedBookDatesForUser($user->id);
+
+        $this->assertSame([], $dates->all());
+    }
+
     private function createListeningEvent(int $userId, int $bookId, string $eventType, int $timestampMs, int $positionMs): void
     {
         ListeningEventFactory::new()->create([
@@ -157,6 +231,20 @@ class BookCompletionServiceTest extends TestCase
             'event_type' => $eventType,
             'timestamp_ms' => $timestampMs,
             'position_ms' => $positionMs,
+        ]);
+    }
+
+    private function materializeEvent(int $userId, int $bookId, string $eventType, int $timestampMs, int $positionMs): void
+    {
+        (new PositionMaterializer())->materialize([
+            'id' => "{$eventType}-{$timestampMs}",
+            'user_id' => $userId,
+            'book_id' => $bookId,
+            'device_id' => 'device-1',
+            'event_type' => $eventType,
+            'timestamp_ms' => $timestampMs,
+            'position_ms' => $positionMs,
+            'metadata' => [],
         ]);
     }
 

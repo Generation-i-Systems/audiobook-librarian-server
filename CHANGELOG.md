@@ -16,6 +16,10 @@
 - Cluster list and goal sync: reading lists (with their books, shared members and invite codes) and listening goals now sync. Lists and goals get a `sync_uuid` (additive migration; run `php artisan cluster:backfill-uuids` once after migrating); items, members and invites are identified by their list plus book, user or code. Deleting a list or goal travels as a `_deleted` clock, also for records with a sync UUID, and a delete that arrives first still blocks older writes. A goal's link to a playlist is not synced (playlists are not synced yet).
 - Proxmox container install (`deploy/proxmox/librarian-ct.sh`, docs in `docs/PROXMOX.md`): creates a Debian 13 container with Caddy, php-fpm and Redis that shares the primary server's database and NFS-backed books, and installs `update` in it. `update` follows a branch, a tag or the newest release tag, runs forward-only migrations after a database dump, and swaps back to the previous build if the new one is not healthy.
 
+### Changed
+
+- A book listened to at least 95% of the way, or to within 5 minutes of the end, now counts as finished in every stat, Year in Review, listening goals, recommendations, the admin user activity page and the reading history page (which previously listed only books with a `completed` status). It is dated by when it got there; marking it unfinished later cancels it. `book_positions` gains `furthest_position_ms`/`furthest_position_at_ms` (additive migration) so a finished book rewound to the start still counts; fill existing rows once with `php artisan stats:backfill-furthest-positions [--user=] [--dry-run] [-v]` (safe to repeat, only ever raises the stored value).
+
 ### Fixed
 
 - Year in Review and the statistics overview counted far fewer finished books than the player's stats page (19 instead of ~100 for one user). A finished book is rewound to the start, so its stored position (0) failed the "near the end" check and the finish was dropped. Finishes are now judged by the `BOOK_FINISH` event's own position and dated by it; books marked complete (`BOOK_MARK_COMPLETE`) count too, unless later unmarked.

@@ -54,6 +54,7 @@ Rate limits: suggest ~1 req/3s per (user, book, device). Batch size limit (e.g.,
 - Accept if clientRevision >= serverRevision; else 409. Always return serverRevision.
 - started_at when percent_complete > 0.5 or first non‑zero event.
 - finished_at when position_ms >= total_ms - tail_threshold_ms OR percent_complete >= 95.
+- Implemented rule (`BookCompletionService::isListenedToEnd()`, mirrored by the player's `isListenedToEnd()`): a book counts as finished for every stat, Year in Review and history once the furthest position reached is at least 95% of its duration or within 5 minutes (300 000 ms) of the end, dated by when it got there; a later `BOOK_UNMARK_COMPLETE` cancels it. The furthest position is kept per device in `book_positions.furthest_position_ms`/`furthest_position_at_ms` because players rewind finished books to 0.
 
 ## 6) Aggregation & Jobs
 - Synchronous: update book_progress; append progress_events.
