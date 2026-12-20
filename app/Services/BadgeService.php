@@ -23,8 +23,10 @@ use Illuminate\Support\Facades\Log;
 
 class BadgeService
 {
-    public function __construct(private readonly ListeningActivityService $listeningActivityService)
-    {
+    public function __construct(
+        private readonly ListeningActivityService $listeningActivityService,
+        private readonly BookCompletionService $bookCompletionService,
+    ) {
     }
 
     /**
@@ -530,15 +532,23 @@ class BadgeService
     /**
      * Completed-book records, keyed by book_id to the latest known completion date.
      *
-     * Unions two data sources: the legacy BookProgress table (still written by
-     * ProgressController) and BookPosition (written by PositionMaterializer for the modern
-     * event-sourced BOOK_FINISH path used by current clients). Neither source alone reflects
-     * all real completions.
+     * A signed-in user gets the same finished books as every stat ({@see BookCompletionService}:
+     * finish and mark-complete events, and books listened to 95% or the last five minutes). A
+     * device-only user falls back to the completed flags of book_progress and book_positions.
      *
      * @return Collection<int, (object{book_id: int, completed_at: Carbon}&\stdClass)>
      */
     protected function getCompletedBookProgressRecords(string $userId, ?string $deviceId = null): Collection
     {
+        if (is_numeric($userId)) {
+            return $this->bookCompletionService->getCompletedBookDatesForUser((int) $userId)
+                ->map(static fn (Carbon $date, int $bookId): object => (object) [
+                    'book_id'      => $bookId,
+                    'completed_at' => $date,
+                ])
+                ->values();
+        }
+
         /** @var array<int, Carbon> $completions */
         $completions = [];
 
@@ -567,13 +577,6 @@ class BadgeService
 
     private function completedBookProgressQuery(string $userId, ?string $deviceId = null): Builder
     {
-        if (is_numeric($userId)) {
-            return BookProgress::query()
-                ->where('user_id', (int) $userId)
-                ->where('completed', true)
-                ->whereNotNull('book_id');
-        }
-
         $query = BookProgress::query()
             ->where('completed', true)
             ->whereNotNull('book_id');
@@ -589,13 +592,6 @@ class BadgeService
 
     private function completedBookPositionQuery(string $userId, ?string $deviceId = null): Builder
     {
-        if (is_numeric($userId)) {
-            return BookPosition::query()
-                ->where('user_id', (int) $userId)
-                ->where('completed', true)
-                ->whereNotNull('book_id');
-        }
-
         $query = BookPosition::query()
             ->where('completed', true)
             ->whereNotNull('book_id');

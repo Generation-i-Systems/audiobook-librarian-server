@@ -18,7 +18,7 @@
 
 ### Changed
 
-- A book listened to at least 95% of the way, or to within 5 minutes of the end, now counts as finished in every stat, Year in Review, listening goals, recommendations, the admin user activity page and the reading history page (which previously listed only books with a `completed` status). It is dated by when it got there; marking it unfinished later cancels it. `book_positions` gains `furthest_position_ms`/`furthest_position_at_ms` (additive migration) so a finished book rewound to the start still counts; fill existing rows once with `php artisan stats:backfill-furthest-positions [--user=] [--dry-run] [-v]` (safe to repeat, only ever raises the stored value).
+- A book listened to at least 95% of the way, or to within 5 minutes of the end, now counts as finished in every stat, Year in Review, listening goals, recommendations, completion badges (signed-in users; device-only users still use the completed flags), the admin user activity page and the reading history page (which previously listed only books with a `completed` status). It is dated by when it got there; marking it unfinished later cancels it. `book_positions` gains `furthest_position_ms`/`furthest_position_at_ms` (additive migration) so a finished book rewound to the start still counts; fill existing rows once with `php artisan stats:backfill-furthest-positions [--user=] [--dry-run] [-v]` (safe to repeat, only ever raises the stored value).
 
 ### Fixed
 

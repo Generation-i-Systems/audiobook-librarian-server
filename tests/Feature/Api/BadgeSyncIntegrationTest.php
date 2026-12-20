@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Models\Badge;
 use App\Models\Book;
+use App\Models\BookPosition;
 use App\Models\BookProgress;
 use App\Models\ClientEvent;
 use App\Models\Device;
@@ -583,6 +584,34 @@ class BadgeSyncIntegrationTest extends TestCase
         /** @var \App\Models\UserBadge $firstBadge */
         $firstBadge = reset($newBadges);
         $this->assertEquals($badge->id, $firstBadge->badge_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function completion_badges_count_a_book_listened_to_the_end_and_rewound(): void
+    {
+        Cache::flush();
+
+        $durationSeconds = 7200;
+        $book = Book::factory()->create(['duration' => $durationSeconds]);
+        $badge = $this->createTestBadge(['books_completed' => 1], 'completion');
+        $badgeService = app(BadgeService::class);
+
+        BookPosition::query()->create([
+            'user_id' => $this->user->id,
+            'book_id' => $book->id,
+            'device_id' => $this->deviceId,
+            'position_ms' => 0,
+            'progress_percentage' => 0,
+            'completed' => false,
+            'last_event_timestamp_ms' => now()->getTimestampMs(),
+            'last_event_id' => 'rewind',
+            'furthest_position_ms' => ($durationSeconds - 120) * 1000,
+            'furthest_position_at_ms' => now()->subMinute()->getTimestampMs(),
+        ]);
+
+        $newBadges = $badgeService->evaluateUserBadges((string) $this->user->id, $this->deviceId);
+
+        $this->assertSame([$badge->id], array_values(array_map(fn ($userBadge) => $userBadge->badge_id, $newBadges)));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
