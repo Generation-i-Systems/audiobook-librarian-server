@@ -802,3 +802,7 @@ Continue the sync work: server identity, peers and the change outbox tables.
 ## 2026-12-14: shared book lists, server side
 
 Build the server changes for shared book lists (design in the client repo's docs/SHARED_BOOK_LISTS_DESIGN.md): extend the existing lists, members who are editors by default and can be made view-only, sharing by notification, a short code and a QR code that all end in an accept step, an optional list comment and per-book notes, the owner's manual or sorted order shown to everyone, and blocking a sender when declining. Work on the current branch without creating a feature branch.
+
+## 2026-12-23: import drafts, add a verified upload to the library
+
+Continue working the importer TODO: the server verifies an uploaded book but never adds it to the library. Build the step that does, off by default; a new book goes into the folder the user approved, a folder taken since approval or a merge/replace waits for a decision, skip deletes the upload. Work on a branch without merging.
