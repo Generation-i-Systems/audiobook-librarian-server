@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Picks what a listener should start the new year with. The AI is asked for a long list of audiobooks
  * (so the whole library never leaves the server); only the ones that exist in this library as audio
- * are kept. If that leaves fewer than the limit, the user's precomputed discovery shelves fill the rest.
+ * are kept, then the user's precomputed discovery shelves are appended. The result holds at most one book per
+ * series and, where possible, one per author.
  */
 class YearInReviewRecommendationService
 {
@@ -67,23 +68,62 @@ class YearInReviewRecommendationService
         $profile = $this->profile($userId, $deviceId, $year);
         $shelfBooks = $this->shelfBookIds($userId, $excluded);
 
-        $picks = [];
-        if ($profile !== []) {
-            $picks = $this->aiPicks($profile, $shelfBooks, $excluded, $userId);
+        $candidates = $profile !== [] ? $this->aiPicks($profile, $shelfBooks, $excluded, $userId) : [];
+        $chosenIds = array_column($candidates, 'book_id');
+        $visibleShelfIds = $this->visibleAudiobookIds(array_values(array_diff($shelfBooks, $chosenIds)), $userId);
+        foreach ($visibleShelfIds as $bookId) {
+            $candidates[] = ['book_id' => $bookId, 'reason' => null, 'source' => 'engine'];
         }
 
-        $chosenIds = array_column($picks, 'book_id');
-        foreach ($shelfBooks as $bookId) {
-            if (count($picks) >= self::RESULT_LIMIT) {
-                break;
-            }
-            if (!in_array($bookId, $chosenIds, true) && $this->isVisibleAudiobook($bookId, $userId)) {
-                $picks[] = ['book_id' => $bookId, 'reason' => null, 'source' => 'engine'];
-                $chosenIds[] = $bookId;
+        return $this->limitSeriesAndAuthors($candidates);
+    }
+
+    /**
+     * Keeps at most one book per series and, where enough candidates exist, one per author: the first pass
+     * takes only unseen authors, the second pass tops up with repeat authors (still never a repeat series).
+     *
+     * @param list<array{book_id: int, reason: string|null, source: string}> $candidates ranked best first
+     * @return list<array{book_id: int, reason: string|null, source: string}>
+     */
+    private function limitSeriesAndAuthors(array $candidates): array
+    {
+        $books = Book::query()
+            ->with(['authors:id', 'series:id'])
+            ->whereIn('id', array_column($candidates, 'book_id'))
+            ->get()
+            ->keyBy('id');
+
+        $seriesSeen = [];
+        $authorsSeen = [];
+        $chosen = [];
+        foreach ([true, false] as $distinctAuthors) {
+            foreach ($candidates as $candidate) {
+                $bookId = $candidate['book_id'];
+                $book = $books->get($bookId);
+                if (count($chosen) >= self::RESULT_LIMIT) {
+                    break 2;
+                }
+                if (!$book instanceof Book || isset($chosen[$bookId])) {
+                    continue;
+                }
+                $seriesIds = $book->series->pluck('id')->all();
+                $authorIds = $book->authors->pluck('id')->all();
+                if (array_intersect($seriesIds, $seriesSeen) !== []) {
+                    continue;
+                }
+                if ($distinctAuthors && array_intersect($authorIds, $authorsSeen) !== []) {
+                    continue;
+                }
+                $chosen[$bookId] = $candidate;
+                $seriesSeen = array_merge($seriesSeen, $seriesIds);
+                $authorsSeen = array_merge($authorsSeen, $authorIds);
             }
         }
 
-        return $picks;
+        return array_values(array_filter(
+            $candidates,
+            static fn (array $candidate): bool => isset($chosen[$candidate['book_id']]),
+        ));
     }
 
     /**
@@ -114,9 +154,6 @@ class YearInReviewRecommendationService
         $takenIds = $excluded;
         $takenTitles = [];
         foreach (array_slice($suggestions, 0, self::AI_SUGGESTION_COUNT) as $suggestion) {
-            if (count($picks) >= self::RESULT_LIMIT) {
-                break;
-            }
             $book = is_array($suggestion) ? $this->matchInLibrary($suggestion, $takenIds, $userId) : null;
             if ($book === null || in_array(BookCompletionService::normalizeTitle($book->title), $takenTitles, true)) {
                 continue;
@@ -183,9 +220,15 @@ class YearInReviewRecommendationService
         return $query;
     }
 
-    private function isVisibleAudiobook(int $bookId, int $userId): bool
+    /**
+     * @param list<int> $bookIds
+     * @return list<int> the given ids that are visible audiobooks, in the given order
+     */
+    private function visibleAudiobookIds(array $bookIds, int $userId): array
     {
-        return $this->audiobooks($userId)->whereKey($bookId)->exists();
+        $visible = $this->audiobooks($userId)->whereKey($bookIds)->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+        return array_values(array_intersect($bookIds, $visible));
     }
 
     /**

@@ -226,6 +226,79 @@ class StatisticsYearInReviewRecommendationsTest extends ApiTestCase
         $this->assertSame(['ai', 'engine'], array_column($recommendations, 'source'));
     }
 
+    public function test_repeat_authors_fill_remaining_slots_when_too_few_distinct_authors(): void
+    {
+        $this->listen($this->audiobook('This Year', 'Xena'), '2026-02-01 10:00:00', 3600);
+        $this->audiobook('Yara One', 'Yara');
+        $this->audiobook('Yara Two', 'Yara');
+        $this->audiobook('Zed One', 'Zed');
+        $this->fakeAi([
+            ['title' => 'Yara One', 'author' => 'Yara', 'reason' => 'a'],
+            ['title' => 'Yara Two', 'author' => 'Yara', 'reason' => 'b'],
+            ['title' => 'Zed One', 'author' => 'Zed', 'reason' => 'c'],
+        ]);
+
+        $this->assertSame(['Yara One', 'Yara Two', 'Zed One'], $this->titles($this->recommendations()));
+    }
+
+    public function test_recommends_at_most_one_book_per_series(): void
+    {
+        $this->listen($this->audiobook('This Year', 'Xena'), '2026-02-01 10:00:00', 3600);
+        $series = Series::create(['name' => 'Same Saga']);
+        $saga = [$this->audiobook('Saga A', 'Yara'), $this->audiobook('Saga B', 'Zed')];
+        foreach ($saga as $index => $book) {
+            $book->series()->attach($series->id, ['series_number' => $index + 1]);
+        }
+        $this->audiobook('Standalone', 'Wren');
+        $this->fakeAi([
+            ['title' => 'Saga A', 'author' => 'Yara', 'reason' => 'a'],
+            ['title' => 'Saga B', 'author' => 'Zed', 'reason' => 'b'],
+            ['title' => 'Standalone', 'author' => 'Wren', 'reason' => 'c'],
+        ]);
+
+        $this->assertSame(['Saga A', 'Standalone'], $this->titles($this->recommendations()));
+    }
+
+    public function test_keeps_a_repeat_author_only_to_fill_slots_after_distinct_authors(): void
+    {
+        $this->listen($this->audiobook('This Year', 'Xena'), '2026-02-01 10:00:00', 3600);
+        $this->audiobook('Yara One', 'Yara');
+        $this->audiobook('Yara Two', 'Yara');
+        $this->audiobook('Zed One', 'Zed');
+        $this->audiobook('Wren One', 'Wren');
+        $this->audiobook('Vera One', 'Vera');
+        $this->audiobook('Una One', 'Una');
+        $this->fakeAi([
+            ['title' => 'Yara One', 'author' => 'Yara', 'reason' => 'a'],
+            ['title' => 'Yara Two', 'author' => 'Yara', 'reason' => 'b'],
+            ['title' => 'Zed One', 'author' => 'Zed', 'reason' => 'c'],
+            ['title' => 'Wren One', 'author' => 'Wren', 'reason' => 'd'],
+            ['title' => 'Vera One', 'author' => 'Vera', 'reason' => 'e'],
+            ['title' => 'Una One', 'author' => 'Una', 'reason' => 'f'],
+        ]);
+
+        $this->assertSame(['Yara One', 'Zed One', 'Wren One', 'Vera One', 'Una One'], $this->titles($this->recommendations()));
+    }
+
+    public function test_shelf_fill_also_skips_a_series_already_recommended(): void
+    {
+        $this->listen($this->audiobook('This Year', 'Xena'), '2026-02-01 10:00:00', 3600);
+        $series = Series::create(['name' => 'Shared Saga']);
+        $aiPick = $this->audiobook('AI Saga', 'Yara');
+        $sameSeries = $this->audiobook('Shelf Saga', 'Zed');
+        $other = $this->audiobook('Shelf Other', 'Wren');
+        foreach ([$aiPick, $sameSeries] as $book) {
+            $book->series()->attach($series->id, ['series_number' => 1]);
+        }
+        $shelf = RecommendationShelf::create(['user_id' => $this->user->id, 'shelf_key' => 'genre', 'title' => 'For you', 'sort_order' => 1]);
+        foreach ([$sameSeries, $other] as $rank => $book) {
+            RecommendationShelfBook::create(['shelf_id' => $shelf->id, 'book_id' => $book->id, 'rank' => $rank, 'score' => 1.0]);
+        }
+        $this->fakeAi([['title' => 'AI Saga', 'author' => 'Yara', 'reason' => 'a']]);
+
+        $this->assertSame(['AI Saga', 'Shelf Other'], $this->titles($this->recommendations()));
+    }
+
     public function test_returns_no_recommendations_without_listening_or_shelves(): void
     {
         $this->fakeAi([['title' => 'Anything', 'author' => 'Yara', 'reason' => 'x']]);
