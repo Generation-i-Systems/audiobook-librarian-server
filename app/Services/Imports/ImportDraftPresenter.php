@@ -35,6 +35,7 @@ class ImportDraftPresenter
             'recommendation' => $draft->recommendation,
             'interpretation_error' => $draft->interpretation_error,
             'evidence_requests' => $this->evidenceRequests($draft),
+            'import_result' => $draft->import_result,
             'plan' => $this->plan($draft),
             'transfer' => $draft->transfer_summary,
         ];

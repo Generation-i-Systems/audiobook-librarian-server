@@ -16,8 +16,8 @@ use Illuminate\Support\Facades\Log;
  * Resumable, tus-compatible uploads of an approved plan's files (imports.v1 phase 5).
  *
  * Every mutation locks the draft row first and then the file row, so the order is the
- * same everywhere and two appends to one draft cannot interleave. Nothing here queues
- * or imports anything.
+ * same everywhere and two appends to one draft cannot interleave. A verified upload is
+ * handed to ImportDraftExecutionService, which queues it only when execution is enabled.
  */
 class ImportTransferService
 {
@@ -44,6 +44,7 @@ class ImportTransferService
         private readonly ImportDraftService $draftService,
         private readonly ImportStagingStore $staging,
         private readonly ImportRelativePathNormalizer $pathNormalizer,
+        private readonly ImportDraftExecutionService $execution,
     ) {
     }
 
@@ -184,7 +185,17 @@ class ImportTransferService
             $draft->transfer_verified_plan_revision === $plan->revision
             && ($draft->transfer_summary['state'] ?? null) === self::SUMMARY_VERIFIED
         ) {
-            return $draft;
+            if (!config('import_drafts.execute')) {
+                return $draft;
+            }
+
+            // Verified while execution was off: a repeated verify queues it now.
+            return DB::transaction(function () use ($draft): ImportDraft {
+                $locked = $this->lockDraft($draft);
+                $this->execution->queue($locked);
+
+                return $locked;
+            });
         }
 
         $incomplete = $draft->files
@@ -217,8 +228,10 @@ class ImportTransferService
                 return $this->rejectVerification($locked, $failed);
             }
             $this->materializeEmptyFiles($locked);
+            $verified = $this->recordVerified($locked, $plan);
+            $this->execution->queue($verified);
 
-            return $this->recordVerified($locked, $plan);
+            return $verified;
         });
         if ($result instanceof ImportApiException) {
             throw $result;

@@ -38,6 +38,14 @@ return [
     // the draft last changed (imports:purge-staging, scheduled hourly).
     'staging_retention_hours' => (int) env('IMPORT_DRAFT_STAGING_RETENTION_HOURS', 24),
 
+    // Final execution: when on, a verified upload is queued and ProcessImportDraftJob adds it to
+    // the library (a new book only; merge/replace wait in needs_attention). Off by default so a
+    // deploy never starts writing uploaded books into the library until an operator opts in.
+    'execute' => (bool) env('IMPORT_DRAFTS_EXECUTE', false),
+
+    // Queue for ProcessImportDraftJob (null = the default queue).
+    'execution_queue' => env('IMPORT_DRAFT_EXECUTION_QUEUE'),
+
     // A transfer_progress event is recorded each time a file crosses this percentage step.
     'progress_event_percent_step' => 5,
 

@@ -14,6 +14,9 @@ class ImportStagingStoreTest extends TestCase
     #[Test]
     public function unwritableStorageReturnsAStableNonRetryableError(): void
     {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root ignores directory permissions, so storage cannot be made unwritable.');
+        }
         $root = sys_get_temp_dir() . '/import-staging-denied-' . bin2hex(random_bytes(6));
         mkdir($root, 0700);
         chmod($root, 0500);

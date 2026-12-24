@@ -261,8 +261,9 @@ zero bytes (all roles). Zero-byte files are staged by the server and never uploa
    `verifying`.
 4. `POST /verify` (`If-Match`, `Idempotency-Key`, body ignored) re-hashes every staged file, checks
    the staged layout and records a `transfer_verified` event binding the files to the plan revision
-   (`import_drafts.transfer_verified_plan_revision`). `transfer.state` becomes `verified`; the draft
-   stays `verifying`. Nothing is queued or imported. `422 upload_incomplete {file_ids}`,
+   (`import_drafts.transfer_verified_plan_revision`). `transfer.state` becomes `verified`. The draft
+   stays `verifying` unless imports are on (see "Adding a verified upload to the library" below), in
+   which case it moves to `queued`. `422 upload_incomplete {file_ids}`,
    `422 transfer_verification_failed {file_ids}` (those files restart at 0),
    `422 staged_layout_invalid {file_ids}`.
 
@@ -283,6 +284,33 @@ limits (30/min and 1200/min).
 
 Make sure the web server and PHP accept request bodies of at least one chunk (16 MiB by default):
 nginx `client_max_body_size`, PHP `post_max_size`.
+
+## Adding a verified upload to the library (phase 6)
+
+Opt-in: `IMPORT_DRAFTS_EXECUTE=true`, after `php artisan migrate` has added `import_drafts.import_result`
+(additive, nullable JSON). Needs a running queue worker; `IMPORT_DRAFT_EXECUTION_QUEUE` picks a dedicated queue.
+While it is off, `POST /verify` leaves the draft in `verifying` and nothing is imported, as before.
+
+When it is on, a successful `POST /verify` moves the draft to `queued` and dispatches `ProcessImportDraftJob`
+after the commit. Repeating `POST /verify` on a draft verified while imports were off queues it. The job moves
+the draft to `importing`, then ends it with `import_result` and an `import_completed`, `import_needs_attention`
+or `import_failed` event:
+
+- `create_new`: the staged files are laid out under their manifest paths in `{staging}/{draft}/book`, a new
+  Book is persisted from the plan's confirmed metadata with exactly the plan's `target.relative_directory`, and
+  the files are moved into that folder with the library's own mover. The Book row and the move share one
+  database transaction, so a failed move leaves no book record. State `completed`,
+  `import_result {outcome: imported, book_id, directory_path}`; staged bytes are deleted.
+- `skip`: staged bytes are deleted; state `completed`, `import_result {outcome: skipped}`.
+- `merge` and `replace` are not run yet: state `needs_attention`, `reason duplicate_action_not_supported`.
+- The approved folder taken since approval (`reason target_unavailable`), or a folder ending in two equal
+  segments that the mover would fold (`reason target_path_unsupported`): state `needs_attention`, nothing moved.
+  The server never picks another folder.
+- Anything else that goes wrong: state `failed`, `reason import_failed` (details in the log).
+
+Staged bytes of `needs_attention` drafts are kept; `imports:purge-staging` only removes those of cancelled,
+failed and expired drafts. The job runs once (`tries = 1`): a worker killed mid-import leaves the draft in
+`importing` for an operator to look at.
 
 ## Rules
 

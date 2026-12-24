@@ -4654,6 +4654,34 @@
                             }
                         }
                     },
+                    "import_result": {
+                        "type": "object",
+                        "nullable": true,
+                        "description": "How the import of a queued draft ended (set only when the server runs imports, IMPORT_DRAFTS_EXECUTE). `imported` with `book_id` and the confirmed `directory_path` (state completed); `skipped` for duplicate_action skip (state completed, uploaded bytes deleted); `needs_attention` with `reason` `target_unavailable` (the approved folder was taken after approval), `duplicate_action_not_supported` (merge or replace is not run yet) or `target_path_unsupported`, nothing moved; `failed` with `reason` `import_failed` (no book record is left behind).",
+                        "properties": {
+                            "outcome": {
+                                "type": "string",
+                                "enum": [
+                                    "imported",
+                                    "skipped",
+                                    "needs_attention",
+                                    "failed"
+                                ]
+                            },
+                            "book_id": {
+                                "type": "integer"
+                            },
+                            "directory_path": {
+                                "type": "string"
+                            },
+                            "reason": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "outcome"
+                        ]
+                    },
                     "plan": {
                         "type": "object",
                         "nullable": true,
@@ -11319,7 +11347,7 @@
             "post": {
                 "operationId": "verifyImportDraftTransfer",
                 "summary": "Verify complete hashes and staged layout without re-enriching metadata",
-                "description": "Re-hashes every staged file against its expected SHA-256 and byte length, checks the staged layout (safe, unique relative paths bound to server staging) and records a `transfer_verified` audit event binding the files to draft_id + plan_revision. Sets `transfer.state` to `verified`; the draft stays `verifying` (queueing is a later step). Nothing is queued or imported and enrichment is not re-run. Repeating it once verified returns the draft unchanged. The request body is ignored. Errors: 422 `upload_incomplete` `{file_ids}`; 422 `transfer_verification_failed` `{file_ids}` (those files are reset to offset 0 and must be re-uploaded); 422 `staged_layout_invalid` `{file_ids}`; 409 `approved_plan_stale`, `draft_revision_conflict`, `invalid_state_transition`.",
+                "description": "Re-hashes every staged file against its expected SHA-256 and byte length, checks the staged layout (safe, unique relative paths bound to server staging) and records a `transfer_verified` audit event binding the files to draft_id + plan_revision. Sets `transfer.state` to `verified`. When the server runs imports (IMPORT_DRAFTS_EXECUTE) the draft then moves to `queued` and a background job takes it through `importing` to `completed`, `needs_attention` or `failed` (see `import_result`); otherwise it stays `verifying` and nothing is queued or imported. Enrichment is not re-run. Repeating it once verified returns the draft unchanged, or queues it if it was verified while imports were off. The request body is ignored. Errors: 422 `upload_incomplete` `{file_ids}`; 422 `transfer_verification_failed` `{file_ids}` (those files are reset to offset 0 and must be re-uploaded); 422 `staged_layout_invalid` `{file_ids}`; 409 `approved_plan_stale`, `draft_revision_conflict`, `invalid_state_transition`.",
                 "parameters": [
                     {
                         "name": "draftId",

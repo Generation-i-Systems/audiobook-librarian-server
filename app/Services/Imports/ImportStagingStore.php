@@ -161,6 +161,41 @@ class ImportStagingStore
         }
     }
 
+    /**
+     * Lays a verified draft's staged files out under their manifest paths in {draft}/book by
+     * renaming (never copying) each .part file, so the folder can be moved into the library.
+     * Manifest paths were validated when the draft was created; anything that could leave the
+     * book folder is refused here too. A file already in place from an interrupted run is kept.
+     *
+     * @param iterable<ImportDraftFile> $files
+     */
+    public function layOutBook(ImportDraft $draft, iterable $files): string
+    {
+        $bookDirectory = $this->root() . '/' . $this->draftDirectoryName($draft->public_id) . '/book';
+        foreach ($files as $file) {
+            $segments = explode('/', $file->relative_path);
+            foreach ($segments as $segment) {
+                if ($segment === '' || $segment === '.' || $segment === '..' || str_contains($segment, '\\')) {
+                    throw new RuntimeException('Refusing to lay out a file path outside the book folder.');
+                }
+            }
+            $target = $bookDirectory . '/' . $file->relative_path;
+            $staged = $file->staged_relative_path === null ? null : $this->absolutePath($file->staged_relative_path);
+            if ($staged === null || !is_file($staged)) {
+                if (is_file($target) && filesize($target) === (int) $file->bytes) {
+                    continue;
+                }
+                throw new RuntimeException('Staged bytes for ' . $file->file_id . ' are missing.');
+            }
+            File::ensureDirectoryExists(dirname($target), 0755);
+            if (file_exists($target) || !rename($staged, $target)) {
+                throw new RuntimeException('Could not lay out ' . $file->file_id . ' in the book folder.');
+            }
+        }
+
+        return $bookDirectory;
+    }
+
     public function deleteDraft(string $draftPublicId): bool
     {
         $directory = $this->root() . '/' . $this->draftDirectoryName($draftPublicId);
