@@ -84,13 +84,11 @@ class BookControllerTestDebug extends TestCase
         // Assert that at least one book was added
         $this->assertNotEmpty($booksArray, 'No books were added to the mock store');
 
-        if (!empty($booksArray)) {
-            $book = $booksArray[0];
-            // Assert that cover image was processed. store() generates a random filename
-            // (Laravel's UploadedFile::store() never preserves the original name), so only
-            // the extension is checked here.
-            $this->assertArrayHasKey('coverImage', $book, 'Book is missing coverImage key');
-            $this->assertStringEndsWith('.jpg', $book['coverImage'], 'Cover image extension does not match');
-        }
+        $book = $booksArray[0];
+        // Assert that cover image was processed. store() generates a random filename
+        // (Laravel's UploadedFile::store() never preserves the original name), so only
+        // the extension is checked here.
+        $this->assertArrayHasKey('coverImage', $book, 'Book is missing coverImage key');
+        $this->assertStringEndsWith('.jpg', $book['coverImage'], 'Cover image extension does not match');
     }
 }

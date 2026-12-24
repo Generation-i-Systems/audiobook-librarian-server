@@ -37,39 +37,25 @@ class ImportFileControllerMoveSelectedHelpersTest extends TestCase
             $this->createStub(DocumentStoreServiceInterface::class),
             $this->createStub(BookImportService::class)
         );
+        $sandbox = sys_get_temp_dir() . '/move-contents-' . uniqid();
+        $files = ['a/book.m4b' => 'audio bytes', 'cover.jpg' => 'cover bytes'];
+        foreach ($files as $path => $content) {
+            File::ensureDirectoryExists(dirname($sandbox . '/src/' . $path));
+            file_put_contents($sandbox . '/src/' . $path, $content);
+        }
+        File::ensureDirectoryExists($sandbox . '/dest');
 
-        $file1 = new class () {
-            public function getPathname(): string
-            {
-                return '/src/a/book.m4b';
+        try {
+            $controller->exposeMoveDirectoryContentsToTarget($sandbox . '/src', $sandbox . '/dest');
+
+            $moved = [];
+            foreach (array_keys($files) as $path) {
+                $moved[$path] = (string) file_get_contents($sandbox . '/dest/' . $path);
             }
-        };
-
-        $file2 = new class () {
-            public function getPathname(): string
-            {
-                return '/src/cover.jpg';
-            }
-        };
-
-        File::shouldReceive('isDirectory')->with('/dest')->andReturn(true);
-        File::shouldReceive('allFiles')->with('/src')->andReturn([$file1, $file2]);
-
-        File::shouldReceive('isDirectory')->with('/dest/a')->andReturn(false);
-        File::shouldReceive('makeDirectory')->with('/dest/a', 0775, true);
-        File::shouldReceive('exists')->with('/dest/a/book.m4b')->andReturn(false);
-        File::shouldReceive('move')->with('/src/a/book.m4b', '/dest/a/book.m4b');
-
-        File::shouldReceive('isDirectory')->with('/dest/.')->andReturn(true);
-        File::shouldReceive('exists')->with('/dest/cover.jpg')->andReturn(false);
-        File::shouldReceive('move')->with('/src/cover.jpg', '/dest/cover.jpg');
-
-        File::shouldReceive('allFiles')->with('/src')->andReturn([]);
-        File::shouldReceive('deleteDirectory')->with('/src');
-
-        $controller->exposeMoveDirectoryContentsToTarget('/src', '/dest');
-
-        $this->addToAssertionCount(1);
+            $this->assertSame([$files, false], [$moved, is_dir($sandbox . '/src')]);
+        } finally {
+            File::deleteDirectory($sandbox);
+        }
     }
 }
 
