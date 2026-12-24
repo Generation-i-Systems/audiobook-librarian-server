@@ -825,6 +825,8 @@ Phase 6: archive transfer between peers (manifest, ranged files, fetch/send/miss
 
 Phase 7a: conflict log for concurrent edits.
 
+Phase 7b: detect deletes made without model events in the rescan.
+
 ## 2026-12-15: release workflow
 
 Update the workflow to use a develop branch and to tag releases and to deploy those releases automatically to the local proxmox server. (Chosen: the container pulls new releases with a timer; a merge of develop into main cuts the tag.)

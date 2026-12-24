@@ -79,7 +79,7 @@ Large or composite-key tables are not given a `sync_uuid`. Their identity is a U
 receiver can find or create the row. A hard delete is recorded as a `_deleted` pseudo-field; the row is deleted when
 that clock is newer than every other clock of the record, and a later write brings it back. Rows whose key is
 incomplete (no user, book or device) are skipped. Limits: deletes through the query builder (as positions cleanup does)
-raise no model event and are not synced; and a change for a row this server lacks is skipped unless it carries every
+raise no model event; for entities that sync hard deletes `cluster:rescan` finds the vanished rows and records the deletion, but positions are not covered; and a change for a row this server lacks is skipped unless it carries every
 field.
 
 ## Transport

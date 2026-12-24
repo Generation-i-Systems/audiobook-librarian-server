@@ -68,7 +68,15 @@ class ChangeRecorder
             return null;
         }
 
-        return $this->write($entity, $identity['uuid'], $identity['keys'], [self::DELETED => true], []);
+        return $this->recordDeletionOf($entity, $identity['uuid'], $identity['keys']);
+    }
+
+    /**
+     * @param array<string, string|int> $keys
+     */
+    public function recordDeletionOf(string $entity, string $uuid, array $keys): SyncChange
+    {
+        return $this->write($entity, $uuid, $keys, [self::DELETED => true], []);
     }
 
     /**

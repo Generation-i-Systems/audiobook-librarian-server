@@ -238,4 +238,26 @@ class ListSyncTest extends TestCase
             [$first, SyncChange::query()->whereIn('entity', ['user_lists', 'listening_goals'])->count()]
         );
     }
+
+    public function testRescanRecordsDeletionsMadeWithoutModelEventsOnceAndWithTheirKeys(): void
+    {
+        $list = $this->list();
+        UserListItem::query()->create([
+            'user_list_id' => $list->id, 'book_id' => $this->book->id, 'added_at' => 5, 'position' => 0, 'updated_at' => 6,
+        ]);
+        $itemKeys = SyncChange::query()->where('entity', 'user_list_items')->firstOrFail()->payload['keys'];
+        DB::table('user_list_items')->delete();
+        DB::table('user_lists')->delete();
+
+        $this->artisan('cluster:rescan', ['--dry-run' => true])->assertExitCode(0);
+        $this->artisan('cluster:rescan')->assertExitCode(0);
+        $this->artisan('cluster:rescan')->assertExitCode(0);
+
+        $deletions = SyncChange::query()->whereIn('entity', ['user_lists', 'user_list_items'])
+            ->get()->filter(fn (SyncChange $change): bool => isset($change->payload['fields']['_deleted']));
+        $this->assertSame(
+            [2, $itemKeys],
+            [$deletions->count(), $deletions->firstWhere('entity', 'user_list_items')->payload['keys']]
+        );
+    }
 }
