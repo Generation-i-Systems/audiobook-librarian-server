@@ -259,6 +259,27 @@ class SyncSchema
         return self::entities()[$entity]['keys'] ?? [];
     }
 
+    /**
+     * The column that identifies the same real-world record on two independently built servers, for entities
+     * that have a sync_uuid (users are paired by email through UserLinker).
+     */
+    public static function linkColumn(string $entity): ?string
+    {
+        return match ($entity) {
+            'books' => 'directory_path',
+            'authors', 'narrators', 'series', 'genres', 'publishers' => 'name',
+            default => null,
+        };
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function linkableEntities(): array
+    {
+        return array_values(array_filter(self::names(), static fn (string $entity): bool => self::linkColumn($entity) !== null));
+    }
+
     public static function isKeyed(string $entity): bool
     {
         return self::keys($entity) !== [];

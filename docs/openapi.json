@@ -5816,6 +5816,31 @@
                 }
             }
         },
+        "/cluster/identities": {
+            "get": {
+                "tags": ["Cluster"],
+                "summary": "Sync UUIDs with their match key, for linking independently imported records (peer-signed)",
+                "description": "Server-to-server only. Used by cluster:link-records. The key is the book directory path, or the name for authors, narrators, series, genres and publishers. Includes soft-deleted records.",
+                "operationId": "clusterIdentities",
+                "parameters": [
+                    {"name": "entity", "in": "query", "required": true, "schema": {"type": "string", "enum": ["books", "authors", "narrators", "series", "genres", "publishers"]}},
+                    {"name": "cursor", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}},
+                    {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 1000}}
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of identities",
+                        "content": {"application/json": {"schema": {"type": "object", "properties": {
+                            "records": {"type": "array", "items": {"type": "object", "properties": {"uuid": {"type": "string", "format": "uuid"}, "key": {"type": "string"}}}},
+                            "next_cursor": {"type": "integer"},
+                            "has_more": {"type": "boolean"}
+                        }}}}
+                    },
+                    "401": {"description": "Invalid cluster signature"},
+                    "422": {"description": "Unknown entity"}
+                }
+            }
+        },
         "/cluster/changes": {
             "get": {
                 "tags": ["Cluster"],

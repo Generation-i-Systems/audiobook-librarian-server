@@ -82,6 +82,14 @@ incomplete (no user, book or device) are skipped. Limits: deletes through the qu
 raise no model event; for entities that sync hard deletes `cluster:rescan` finds the vanished rows and records the deletion, but positions are not covered; and a change for a row this server lacks is skipped unless it carries every
 field.
 
+## Linking independently built databases
+
+Two servers that each imported the same library have different sync UUIDs for the same author or book. Before the
+first rescan, run `cluster:link-records <peer> --dry-run` and then without `--dry-run` on one server (accounts use
+`cluster:link-users`). Books match by directory path, everything else by name (case-insensitive); keys that occur twice
+on either side are skipped and left to arrive as separate records. The command refuses once changes were captured
+because the outbox refers to records by UUID.
+
 ## Transport
 
 - **Pull (the safety net):** `GET /api/v1/cluster/changes?cursor=N&limit=500` returns packets after the peer's

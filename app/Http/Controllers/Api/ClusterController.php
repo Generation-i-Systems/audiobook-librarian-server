@@ -10,6 +10,7 @@ use App\Services\Cluster\ChangeFeed;
 use App\Services\Cluster\ChangeApplier;
 use App\Services\Cluster\ClusterClock;
 use App\Services\Cluster\SyncSchema;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,29 @@ class ClusterController extends Controller
         });
 
         return response()->json(['applied' => $applied]);
+    }
+
+    public function identities(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'entity' => ['required', 'string', Rule::in(SyncSchema::linkableEntities())],
+            'cursor' => ['sometimes', 'integer', 'min:0'],
+            'limit' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $entity = (string) $validated['entity'];
+        $column = (string) SyncSchema::linkColumn($entity);
+        $limit = max(1, min((int) ($validated['limit'] ?? 1000), ChangeFeed::MAX_LIMIT));
+
+        $rows = (new (SyncSchema::model($entity))())->newQuery()->withoutGlobalScope(SoftDeletingScope::class)
+            ->whereNotNull('sync_uuid')->where('id', '>', (int) ($validated['cursor'] ?? 0))
+            ->orderBy('id')->limit($limit + 1)->get(['id', 'sync_uuid', $column]);
+        $page = $rows->take($limit);
+
+        return response()->json([
+            'records' => $page->map(fn ($row): array => ['uuid' => (string) $row->getAttribute('sync_uuid'), 'key' => (string) $row->getAttribute($column)])->all(),
+            'next_cursor' => (int) ($page->last()?->getKey() ?? ($validated['cursor'] ?? 0)),
+            'has_more' => $rows->count() > $limit,
+        ]);
     }
 
     public function users(): JsonResponse
