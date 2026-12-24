@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\Finder\SplFileInfo;
 use Tests\Feature\Api\ApiTestCase;
 
 /**
@@ -101,7 +102,7 @@ class ImportDraftExecutionTest extends ApiTestCase
         $this->assertSame('needs_attention', $draft['state']);
         $this->assertSame(['outcome' => 'needs_attention', 'reason' => 'target_unavailable'], $draft['import_result']);
         $this->assertSame($booksBefore, Book::query()->count());
-        $this->assertSame(['01.mp3'], array_map('basename', File::files($this->booksRoot . '/' . $target)));
+        $this->assertSame(['01.mp3'], $this->fileNames($this->booksRoot . '/' . $target));
         $this->assertDirectoryExists($this->stagingRoot . '/' . $draftId);
     }
 
@@ -131,10 +132,7 @@ class ImportDraftExecutionTest extends ApiTestCase
             $result['import_result']
         );
         $this->assertSame($booksBefore, Book::query()->count());
-        $this->assertSame(['01.mp3'], array_map(
-            'basename',
-            File::files($this->booksRoot . '/Fantasy/Jane Author/Dust Road')
-        ));
+        $this->assertSame(['01.mp3'], $this->fileNames($this->booksRoot . '/Fantasy/Jane Author/Dust Road'));
     }
 
     public function testSkipCompletesWithoutImportingAndDeletesStagedBytes(): void
@@ -264,6 +262,14 @@ class ImportDraftExecutionTest extends ApiTestCase
             }
         }
         $this->fail('No destination offers ' . $duplicateAction);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function fileNames(string $directory): array
+    {
+        return array_map(static fn (SplFileInfo $file): string => $file->getFilename(), File::files($directory));
     }
 
     /**
