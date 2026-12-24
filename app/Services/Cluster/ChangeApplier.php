@@ -16,7 +16,8 @@ class ChangeApplier
         private readonly SyncContext $context,
         private readonly ChangeRecorder $recorder,
         private readonly KeyedRecordMerger $keyed,
-        private readonly ConflictLog $conflicts
+        private readonly ConflictLog $conflicts,
+        private readonly PendingChanges $pending
     ) {
     }
 
@@ -43,31 +44,35 @@ class ChangeApplier
 
         $this->clock->observe((string) ($packet['hlc'] ?? $this->newestClock($fields, $relations)));
 
-        return DB::transaction(fn (): array => $this->context->applying(
-            fn (): array => SyncSchema::isKeyed($entity)
+        $changed = DB::transaction(fn (): ?array => $this->context->applying(
+            fn (): ?array => SyncSchema::isKeyed($entity)
                 ? $this->keyed->merge($entity, $uuid, (array) ($packet['keys'] ?? []), $fields, $relations)
                 : $this->merge($modelClass, $entity, $uuid, $fields, $relations)
         ));
+        if ($changed === null) {
+            $this->pending->stash($packet);
+
+            return [];
+        }
+
+        return $changed;
     }
 
     /**
      * @param class-string<Model> $modelClass
      * @param array<string, mixed> $fields
      * @param array<string, mixed> $relations
-     * @return array<int, string>
+     * @return array<int, string>|null null when the packet has to wait for records that have not arrived
      */
-    private function merge(string $modelClass, string $entity, string $uuid, array $fields, array $relations): array
+    private function merge(string $modelClass, string $entity, string $uuid, array $fields, array $relations): ?array
     {
         $model = (new $modelClass())->newQuery()->withoutGlobalScope(SoftDeletingScope::class)
             ->where('sync_uuid', $uuid)->first();
         if ($model === null && ! isset($fields[ChangeRecorder::DELETED])
             && array_diff(SyncSchema::fields($entity), array_keys($fields)) !== []) {
-            Log::warning('Cluster: skipped a partial change for a record this server does not have', [
-                'entity' => $entity,
-                'uuid' => $uuid,
-            ]);
+            Log::info('Cluster: holding a partial change until its record arrives', ['entity' => $entity, 'uuid' => $uuid]);
 
-            return [];
+            return null;
         }
 
         $stored = ClockMerge::stored($entity, $uuid);
@@ -85,10 +90,10 @@ class ChangeApplier
         if (ClockMerge::isDeleted($clocks)) {
             return $this->applyDeletion($model, $entity, $uuid, $won, $wonRelations);
         }
-        if ($model === null && $this->referencesUnknownRecord($entity, $wonRelations)) {
-            Log::warning('Cluster: skipped a change that references unknown records', ['entity' => $entity, 'uuid' => $uuid]);
+        if ($this->referencesUnknownRecord($entity, $wonRelations)) {
+            Log::info('Cluster: holding a change until the records it points to arrive', ['entity' => $entity, 'uuid' => $uuid]);
 
-            return [];
+            return null;
         }
         $model ??= (new $modelClass())->forceFill(['sync_uuid' => $uuid]);
 
@@ -141,9 +146,12 @@ class ChangeApplier
     {
         foreach ($wonRelations as $name => [$value]) {
             $definition = SyncSchema::relations($entity)[$name];
-            if ($definition['type'] === SyncSchema::RELATION_ONE && $value !== null
-                && $this->resolveOne($definition['entity'], $value) === null) {
-                return true;
+            $targets = $definition['type'] === SyncSchema::RELATION_ONE ? [$value] : (array) $value;
+            foreach ($targets as $target) {
+                $uuid = is_array($target) ? ($target['uuid'] ?? null) : $target;
+                if ($uuid !== null && $this->resolveOne($definition['entity'], $uuid) === null) {
+                    return true;
+                }
             }
         }
 

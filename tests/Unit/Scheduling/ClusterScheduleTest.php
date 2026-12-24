@@ -37,7 +37,7 @@ class ClusterScheduleTest extends TestCase
         config(['cluster.auto_fetch_archives' => true]);
 
         $this->assertSame(
-            ['archive fetch 0 * * * *', 'conflicts --prune=90 0 0 * * *', 'pull * * * * *', 'push * * * * *', 'rescan 0 * * * *'],
+            ['archive fetch 0 * * * *', 'conflicts --prune=90 0 0 * * *', 'pending --prune=30 0 0 * * *', 'pull * * * * *', 'push * * * * *', 'rescan 0 * * * *'],
             collect($this->clusterExpressions(true))->sort()->values()->all()
         );
     }
@@ -45,7 +45,7 @@ class ClusterScheduleTest extends TestCase
     public function testClusterCommandsAreScheduledOnlyWhenClusteringIsEnabled(): void
     {
         $this->assertSame(
-            [[], ['pull * * * * *', 'push * * * * *', 'conflicts --prune=90 0 0 * * *', 'rescan 0 * * * *']],
+            [[], ['pull * * * * *', 'push * * * * *', 'conflicts --prune=90 0 0 * * *', 'pending --prune=30 0 0 * * *', 'rescan 0 * * * *']],
             [$this->clusterExpressions(false), $this->clusterExpressions(true)]
         );
     }

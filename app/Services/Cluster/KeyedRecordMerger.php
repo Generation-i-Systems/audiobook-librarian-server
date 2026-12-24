@@ -21,15 +21,15 @@ class KeyedRecordMerger
      * @param array<string, mixed> $keys
      * @param array<string, mixed> $fields
      * @param array<string, mixed> $relations
-     * @return array<int, string>
+     * @return array<int, string>|null null when the change has to wait for records that have not arrived
      */
-    public function merge(string $entity, string $uuid, array $keys, array $fields, array $relations): array
+    public function merge(string $entity, string $uuid, array $keys, array $fields, array $relations): ?array
     {
         $where = $this->identity->resolveKeys($entity, $keys);
         if ($where === null) {
-            Log::warning('Cluster: skipped a change whose keys reference unknown records', ['entity' => $entity]);
+            Log::info('Cluster: holding a change until the records its keys point to arrive', ['entity' => $entity]);
 
-            return [];
+            return null;
         }
 
         $stored = ClockMerge::stored($entity, $uuid);
@@ -51,9 +51,9 @@ class KeyedRecordMerger
         } elseif ($won !== [] || $wonRelations !== []) {
             $values = $this->values($entity, $won, $wonRelations);
             if ($row === null && array_diff(SyncSchema::fields($entity), array_keys($fields)) !== []) {
-                Log::warning('Cluster: skipped a partial change for a row this server does not have', ['entity' => $entity]);
+                Log::info('Cluster: holding a partial change until its row arrives', ['entity' => $entity]);
 
-                return [];
+                return null;
             }
             $this->write($entity, $where, $row !== null, $values);
         }

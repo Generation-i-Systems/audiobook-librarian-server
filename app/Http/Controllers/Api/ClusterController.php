@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Cluster\ChangeFeed;
 use App\Services\Cluster\ChangeApplier;
 use App\Services\Cluster\ClusterClock;
+use App\Services\Cluster\PendingChanges;
 use App\Services\Cluster\SyncSchema;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +49,7 @@ class ClusterController extends Controller
                 $applier->apply((array) $packet);
                 $count++;
             }
+            app(PendingChanges::class)->retry();
 
             return $count;
         });

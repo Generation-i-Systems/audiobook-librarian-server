@@ -829,6 +829,8 @@ Phase 7b: detect deletes made without model events in the rescan.
 
 Phase 7c: link independently imported books, authors, narrators, series, genres and publishers.
 
+Phase 7d: replay/partition convergence tests, and hold packets that arrive before their records.
+
 ## 2026-12-15: release workflow
 
 Update the workflow to use a develop branch and to tag releases and to deploy those releases automatically to the local proxmox server. (Chosen: the container pulls new releases with a timer; a merge of develop into main cuts the tag.)

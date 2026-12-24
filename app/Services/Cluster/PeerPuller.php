@@ -9,8 +9,11 @@ use Illuminate\Support\Facades\DB;
 
 class PeerPuller
 {
-    public function __construct(private readonly PeerClient $client, private readonly ChangeApplier $applier)
-    {
+    public function __construct(
+        private readonly PeerClient $client,
+        private readonly ChangeApplier $applier,
+        private readonly PendingChanges $pending
+    ) {
     }
 
     /**
@@ -33,6 +36,7 @@ class PeerPuller
                     foreach ($page['changes'] as $packet) {
                         $this->applier->apply($packet);
                     }
+                    $this->pending->retry();
                 });
                 $cursor = (int) $page['next_cursor'];
                 $total += count($page['changes']);
