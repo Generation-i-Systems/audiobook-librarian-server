@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Cluster;
 
+use App\Jobs\PushClusterChanges;
 use App\Models\SyncChange;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -77,7 +78,7 @@ class ChangeRecorder
      */
     private function write(string $entity, string $uuid, array $keys, array $values, array $relations): SyncChange
     {
-        return DB::transaction(function () use ($entity, $uuid, $keys, $values, $relations): SyncChange {
+        $change = DB::transaction(function () use ($entity, $uuid, $keys, $values, $relations): SyncChange {
             $stamp = $this->clock->nextStamp();
             $payload = ['keys' => $keys, 'fields' => [], 'relations' => []];
             foreach ($values as $field => $value) {
@@ -99,6 +100,9 @@ class ChangeRecorder
                 'payload' => $payload,
             ]);
         });
+        PushClusterChanges::dispatchSoon();
+
+        return $change;
     }
 
     private function freshCopy(Model $model, string $entity): Model

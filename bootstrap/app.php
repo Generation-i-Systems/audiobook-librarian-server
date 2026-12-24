@@ -36,6 +36,8 @@ return Application::configure(basePath: dirname(__DIR__))
         if (config('cluster.enabled')) {
             $schedule->command('cluster:pull')->everyMinute()->withoutOverlapping(10)->runInBackground()
                 ->appendOutputTo(storage_path('logs/cluster-pull.log'));
+            $schedule->command('cluster:push')->everyMinute()->withoutOverlapping(10)->runInBackground()
+                ->appendOutputTo(storage_path('logs/cluster-push.log'));
             $schedule->command('cluster:rescan')->hourly()->withoutOverlapping(60)->runInBackground()
                 ->appendOutputTo(storage_path('logs/cluster-rescan.log'));
         }

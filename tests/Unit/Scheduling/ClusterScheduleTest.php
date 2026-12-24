@@ -35,7 +35,7 @@ class ClusterScheduleTest extends TestCase
     public function testClusterCommandsAreScheduledOnlyWhenClusteringIsEnabled(): void
     {
         $this->assertSame(
-            [[], ['pull * * * * *', 'rescan 0 * * * *']],
+            [[], ['pull * * * * *', 'push * * * * *', 'rescan 0 * * * *']],
             [$this->clusterExpressions(false), $this->clusterExpressions(true)]
         );
     }

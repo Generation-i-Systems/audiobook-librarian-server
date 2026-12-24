@@ -33,6 +33,7 @@
     <server name="DB_DATABASE" value=":memory:"/>
     <server name="MAIL_MAILER" value="array"/>
     <server name="QUEUE_CONNECTION" value="sync"/>
+    <server name="CLUSTER_PUSH_ON_CHANGE" value="false"/>
     <server name="SESSION_DRIVER" value="array"/>
     <server name="TELESCOPE_ENABLED" value="false"/>
     <!-- The application SQL connection is forced to disposable SQLite in tests. -->

@@ -1,6 +1,6 @@
 # Server clustering (application-layer sync)
 
-Status: phases 1-4 (identity, clock, capture, applier, signed feed, pull and peer commands, accounts, user rows, lists and goals) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+Status: phases 1-5 (push included), 1-4 (identity, clock, capture, applier, signed feed, pull and peer commands, accounts, user rows, lists and goals) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
 last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
 
 Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
@@ -88,7 +88,10 @@ field.
   cursor; the scheduler runs `cluster:pull` each minute for each peer and stores the new cursor only after a batch
   applies.
 - **Push (latency):** after a captured change, a queued job POSTs the packet batch to
-  `/api/v1/cluster/apply` on each peer, with backoff. A failed push is harmless: the peer pulls it later.
+  `/api/v1/cluster/apply` on each peer, with backoff. A failed push is harmless: the peer pulls it later. Each peer has a push cursor over this server's own
+  outbox (applied changes are never in it) that moves only after the peer accepted a page; failures back off 30 s,
+  60 s, ... up to an hour. The job is queued once per burst (`CLUSTER_PUSH_DELAY_SECONDS`) and needs a queue worker;
+  `cluster:push` runs every minute from the scheduler as the safety net.
 - **Auth:** peers register the same shared secret on both servers (`cluster:peer:add`). Requests carry
   `X-Cluster-Server`, `X-Cluster-Timestamp` and `X-Cluster-Signature`, where the signature is
   `HMAC-SHA256(secret, METHOD \n path-with-sorted-query \n timestamp \n sha256(body))`; the receiver finds the peer by
@@ -125,7 +128,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
 3. **Metadata sync:** (a) capture observers, `sync_field_clocks`, `cluster:rescan` (done); (b) `ChangeApplier` with per-field
    merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). 
 4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) keyed rows: positions, progress, bookmarks, statuses, favorite authors, listening events (done); (c) reading lists (with items, members and invites) and listening goals (done). Lists and goals carry a `sync_uuid`; items, members and invites use keyed identities (list + book, user or code); hard deletes of lists and goals travel as `_deleted`. A goal's playlist link is not synced until playlists are.
-5. **Push:** queued push jobs with backoff, health status per peer.
+5. **Push:** queued push job, `cluster:push`, per-peer push cursor, backoff and error shown by `cluster:peer list` (done).
 6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.
 7. **Hardening:** conflict log and admin view, `cluster:rescan`, replay and partition tests.
 
