@@ -15,7 +15,8 @@ class ChangeApplier
         private readonly ClusterClock $clock,
         private readonly SyncContext $context,
         private readonly ChangeRecorder $recorder,
-        private readonly KeyedRecordMerger $keyed
+        private readonly KeyedRecordMerger $keyed,
+        private readonly ConflictLog $conflicts
     ) {
     }
 
@@ -72,6 +73,7 @@ class ChangeApplier
         $stored = ClockMerge::stored($entity, $uuid);
         $won = ClockMerge::winners($fields, $stored);
         $wonRelations = ClockMerge::winners($relations, $stored, '@');
+        $this->conflicts->record($entity, $uuid, $fields, $stored, $won, $model);
         $clocks = array_merge(
             $stored,
             array_map(static fn (array $pair): string => $pair[1], $won),

@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Log;
  */
 class KeyedRecordMerger
 {
-    public function __construct(private readonly RecordIdentity $identity)
+    public function __construct(private readonly RecordIdentity $identity, private readonly ConflictLog $conflicts)
     {
     }
 
@@ -36,6 +36,7 @@ class KeyedRecordMerger
         $won = ClockMerge::winners($fields, $stored);
         $wonRelations = ClockMerge::winners($relations, $stored, '@');
         $row = DB::table($entity)->where($where)->first();
+        $this->conflicts->record($entity, $uuid, $fields, $stored, $won, $row === null ? null : $this->scratch($entity, $row));
 
         $clocks = array_merge($stored, array_map(fn (array $pair): string => $pair[1], $won));
         foreach ($wonRelations as $name => [, $hlc]) {
@@ -65,6 +66,11 @@ class KeyedRecordMerger
         }
 
         return $changed;
+    }
+
+    private function scratch(string $entity, object $row): \Illuminate\Database\Eloquent\Model
+    {
+        return (new (SyncSchema::model($entity))())->newFromBuilder((array) $row);
     }
 
     /**

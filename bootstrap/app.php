@@ -42,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $schedule->command('cluster:archive fetch')->hourly()->withoutOverlapping(120)->runInBackground()
                     ->appendOutputTo(storage_path('logs/cluster-archive.log'));
             }
+            $schedule->command('cluster:conflicts --prune=90')->daily();
             $schedule->command('cluster:rescan')->hourly()->withoutOverlapping(60)->runInBackground()
                 ->appendOutputTo(storage_path('logs/cluster-rescan.log'));
         }

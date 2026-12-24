@@ -823,6 +823,8 @@ Phase 5: push changes to peers (apply endpoint, push cursor, backoff, job and co
 
 Phase 6: archive transfer between peers (manifest, ranged files, fetch/send/missing command, disk guard, automatic fetch).
 
+Phase 7a: conflict log for concurrent edits.
+
 ## 2026-12-15: release workflow
 
 Update the workflow to use a develop branch and to tag releases and to deploy those releases automatically to the local proxmox server. (Chosen: the container pulls new releases with a timer; a merge of develop into main cuts the tag.)
