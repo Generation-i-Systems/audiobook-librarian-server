@@ -7,14 +7,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Cluster\ChangeFeed;
-use App\Services\Cluster\ChangeApplier;
 use App\Services\Cluster\ClusterClock;
-use App\Services\Cluster\PendingChanges;
+use App\Services\Cluster\PacketBatchApplier;
 use App\Services\Cluster\SyncSchema;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ClusterController extends Controller
@@ -34,7 +32,7 @@ class ClusterController extends Controller
         return response()->json($feed->since((int) ($validated['cursor'] ?? 0), (int) ($validated['limit'] ?? 500)));
     }
 
-    public function apply(Request $request): JsonResponse
+    public function apply(Request $request, PacketBatchApplier $batch): JsonResponse
     {
         $request->validate([
             'changes' => ['required', 'array', 'max:' . ChangeFeed::MAX_LIMIT],
@@ -42,17 +40,7 @@ class ClusterController extends Controller
             'changes.*.uuid' => ['required', 'string'],
         ]);
 
-        $applier = app(ChangeApplier::class);
-        $applied = DB::transaction(static function () use ($request, $applier): int {
-            $count = 0;
-            foreach ((array) $request->input('changes') as $packet) {
-                $applier->apply((array) $packet);
-                $count++;
-            }
-            app(PendingChanges::class)->retry();
-
-            return $count;
-        });
+        $applied = $batch->apply((array) $request->input('changes'));
 
         return response()->json(['applied' => $applied]);
     }
