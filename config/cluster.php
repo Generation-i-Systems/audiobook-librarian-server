@@ -20,5 +20,15 @@ return [
     */
     'push_on_change' => (bool) env('CLUSTER_PUSH_ON_CHANGE', true),
 
+    /*
+    | Archive transfer (peers in `archives` mode): keep this much disk free when downloading a book, and let the
+    | scheduler fetch books whose files are missing here (at most this many per run).
+    */
+    'archive_min_free_gb' => (float) env('CLUSTER_ARCHIVE_MIN_FREE_GB', 20),
+
+    'auto_fetch_archives' => (bool) env('CLUSTER_AUTO_FETCH_ARCHIVES', false),
+
+    'auto_fetch_max_books' => (int) env('CLUSTER_AUTO_FETCH_MAX_BOOKS', 5),
+
     'push_delay_seconds' => (int) env('CLUSTER_PUSH_DELAY_SECONDS', 5),
 ];

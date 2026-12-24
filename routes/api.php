@@ -84,6 +84,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/changes', [\App\Http\Controllers\Api\ClusterController::class, 'changes'])->name('api.v1.cluster.changes');
         Route::post('/apply', [\App\Http\Controllers\Api\ClusterController::class, 'apply'])->name('api.v1.cluster.apply');
         Route::get('/users', [\App\Http\Controllers\Api\ClusterController::class, 'users'])->name('api.v1.cluster.users');
+
+        Route::middleware('cluster.archives')->prefix('books/{syncUuid}')->group(function () {
+            Route::get('/manifest', [\App\Http\Controllers\Api\ClusterArchiveController::class, 'manifest'])->name('api.v1.cluster.archive.manifest');
+            Route::get('/file', [\App\Http\Controllers\Api\ClusterArchiveController::class, 'file'])->name('api.v1.cluster.archive.file');
+            Route::post('/fetch', [\App\Http\Controllers\Api\ClusterArchiveController::class, 'requestFetch'])->name('api.v1.cluster.archive.fetch');
+        });
     });
 
     Route::get('/books/{book}/cover', [BookCoverController::class, 'cover']);

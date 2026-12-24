@@ -38,6 +38,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->appendOutputTo(storage_path('logs/cluster-pull.log'));
             $schedule->command('cluster:push')->everyMinute()->withoutOverlapping(10)->runInBackground()
                 ->appendOutputTo(storage_path('logs/cluster-push.log'));
+            if (config('cluster.auto_fetch_archives')) {
+                $schedule->command('cluster:archive fetch')->hourly()->withoutOverlapping(120)->runInBackground()
+                    ->appendOutputTo(storage_path('logs/cluster-archive.log'));
+            }
             $schedule->command('cluster:rescan')->hourly()->withoutOverlapping(60)->runInBackground()
                 ->appendOutputTo(storage_path('logs/cluster-rescan.log'));
         }
@@ -176,6 +180,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'device.identify' => \App\Http\Middleware\IdentifyDevice::class,
             'community' => \App\Http\Middleware\EnsureCommunityAvailable::class,
             'cluster.peer' => \App\Http\Middleware\VerifyClusterPeer::class,
+            'cluster.archives' => \App\Http\Middleware\RequireArchivePeer::class,
         ]);
     })
     ->withProviders([

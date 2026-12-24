@@ -15,6 +15,28 @@ class PeerClient
     }
 
     /**
+     * Stream a (possibly partial) file into an open, writable handle, asking only for the bytes after $offset.
+     *
+     * @param array<string, scalar> $query
+     * @param resource $sink
+     */
+    public function download(ClusterPeer $peer, string $path, array $query, $sink, int $offset = 0): Response
+    {
+        ksort($query);
+        $signedPath = $path . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        $headers = $this->signature->headers($peer->secret, $this->clock->serverId(), 'GET', $signedPath, '');
+        if ($offset > 0) {
+            $headers['Range'] = 'bytes=' . $offset . '-';
+        }
+
+        return Http::withHeaders($headers)
+            ->timeout(3600)
+            ->sink($sink)
+            ->get(rtrim($peer->url, '/') . $signedPath)
+            ->throw();
+    }
+
+    /**
      * @param array<string, mixed> $payload
      */
     public function post(ClusterPeer $peer, string $path, array $payload): Response
@@ -36,7 +58,7 @@ class PeerClient
     public function get(ClusterPeer $peer, string $path, array $query = []): Response
     {
         ksort($query);
-        $signedPath = $path . ($query === [] ? '' : '?' . http_build_query($query));
+        $signedPath = $path . ($query === [] ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
         $headers = $this->signature->headers($peer->secret, $this->clock->serverId(), 'GET', $signedPath, '');
 
         return Http::withHeaders($headers)

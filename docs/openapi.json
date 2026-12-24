@@ -5760,6 +5760,62 @@
                 }
             }
         },
+        "/cluster/books/{syncUuid}/manifest": {
+            "get": {
+                "tags": ["Cluster"],
+                "summary": "Files of a book with sizes and SHA-256 (peer-signed, archives mode)",
+                "description": "Server-to-server only. The calling peer must be registered in archives mode. 404 when this server has no files for the book.",
+                "operationId": "clusterArchiveManifest",
+                "parameters": [{"name": "syncUuid", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+                "responses": {
+                    "200": {
+                        "description": "Manifest",
+                        "content": {"application/json": {"schema": {"type": "object", "properties": {
+                            "uuid": {"type": "string", "format": "uuid"},
+                            "directory_path": {"type": "string"},
+                            "files": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "size": {"type": "integer"}, "sha256": {"type": "string"}}}}
+                        }}}}
+                    },
+                    "401": {"description": "Invalid cluster signature"},
+                    "403": {"description": "Peer is not registered for archive transfer"},
+                    "404": {"description": "No files for that book here"}
+                }
+            }
+        },
+        "/cluster/books/{syncUuid}/file": {
+            "get": {
+                "tags": ["Cluster"],
+                "summary": "One file of a book, with Range support (peer-signed, archives mode)",
+                "description": "Server-to-server only. Sign the path including the sorted, RFC 3986 encoded query string. Send a Range header to resume a partial download.",
+                "operationId": "clusterArchiveFile",
+                "parameters": [
+                    {"name": "syncUuid", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+                    {"name": "path", "in": "query", "required": true, "description": "File path relative to the book directory, as listed in the manifest", "schema": {"type": "string"}}
+                ],
+                "responses": {
+                    "200": {"description": "The file", "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+                    "206": {"description": "Partial content for a Range request"},
+                    "401": {"description": "Invalid cluster signature"},
+                    "403": {"description": "Peer is not registered for archive transfer"},
+                    "404": {"description": "File not found"}
+                }
+            }
+        },
+        "/cluster/books/{syncUuid}/fetch": {
+            "post": {
+                "tags": ["Cluster"],
+                "summary": "Ask this server to download a book from the calling peer (peer-signed, archives mode)",
+                "description": "Server-to-server only. This is how a peer 'uploads': the receiver queues a download from the caller.",
+                "operationId": "clusterArchiveFetch",
+                "parameters": [{"name": "syncUuid", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+                "responses": {
+                    "202": {"description": "Download queued", "content": {"application/json": {"schema": {"type": "object", "properties": {"queued": {"type": "boolean"}}}}}},
+                    "401": {"description": "Invalid cluster signature"},
+                    "403": {"description": "Peer is not registered for archive transfer"},
+                    "404": {"description": "Unknown book"}
+                }
+            }
+        },
         "/cluster/changes": {
             "get": {
                 "tags": ["Cluster"],
