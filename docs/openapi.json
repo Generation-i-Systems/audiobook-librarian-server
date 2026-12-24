@@ -5731,6 +5731,35 @@
                 }
             }
         },
+        "/cluster/apply": {
+            "post": {
+                "tags": ["Cluster"],
+                "summary": "Apply pushed change packets (peer-signed)",
+                "description": "Server-to-server only; signed like /cluster/identity, with the body hash covered by the signature. A peer pushes its newest change packets here (same packet shape as /cluster/changes). Packets are merged per field and applied in one transaction; applying a packet twice is a no-op.",
+                "operationId": "clusterApply",
+                "requestBody": {
+                    "required": true,
+                    "content": {"application/json": {"schema": {"type": "object", "required": ["changes"], "properties": {
+                        "changes": {"type": "array", "maxItems": 1000, "items": {"type": "object", "required": ["entity", "uuid"], "properties": {
+                            "entity": {"type": "string", "example": "books"},
+                            "uuid": {"type": "string", "format": "uuid"},
+                            "hlc": {"type": "string"},
+                            "keys": {"type": "object"},
+                            "fields": {"type": "object", "description": "field name to [value, hlc]"},
+                            "relations": {"type": "object", "description": "relation name to [value, hlc]"}
+                        }}}
+                    }}}}
+                },
+                "responses": {
+                    "200": {
+                        "description": "Packets applied",
+                        "content": {"application/json": {"schema": {"type": "object", "properties": {"applied": {"type": "integer"}}}}}
+                    },
+                    "401": {"description": "Invalid cluster signature"},
+                    "422": {"description": "Unknown entity or malformed packet"}
+                }
+            }
+        },
         "/cluster/changes": {
             "get": {
                 "tags": ["Cluster"],

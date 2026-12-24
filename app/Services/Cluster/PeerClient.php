@@ -15,6 +15,22 @@ class PeerClient
     }
 
     /**
+     * @param array<string, mixed> $payload
+     */
+    public function post(ClusterPeer $peer, string $path, array $payload): Response
+    {
+        $body = (string) json_encode($payload);
+        $headers = $this->signature->headers($peer->secret, $this->clock->serverId(), 'POST', $path, $body);
+
+        return Http::withHeaders($headers)
+            ->acceptJson()
+            ->timeout(60)
+            ->withBody($body, 'application/json')
+            ->post(rtrim($peer->url, '/') . $path)
+            ->throw();
+    }
+
+    /**
      * @param array<string, scalar> $query
      */
     public function get(ClusterPeer $peer, string $path, array $query = []): Response

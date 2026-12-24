@@ -40,7 +40,7 @@ class ClusterPeerCommand extends Command
     private function list(): int
     {
         $this->table(
-            ['Name', 'URL', 'Mode', 'Enabled', 'Cursor', 'Last pulled', 'Last error'],
+            ['Name', 'URL', 'Mode', 'Enabled', 'Pull cursor', 'Last pulled', 'Pull error', 'Push cursor', 'Last pushed', 'Push error'],
             ClusterPeer::query()->orderBy('name')->get()->map(fn (ClusterPeer $peer): array => [
                 $peer->name,
                 $peer->url,
@@ -49,6 +49,9 @@ class ClusterPeerCommand extends Command
                 $peer->pull_cursor,
                 $peer->last_pulled_at?->toDateTimeString() ?? '-',
                 $peer->last_error ?? '-',
+                $peer->push_cursor,
+                $peer->last_pushed_at?->toDateTimeString() ?? '-',
+                $peer->last_push_error ?? '-',
             ])->all()
         );
 
