@@ -1,6 +1,6 @@
 # Server clustering (application-layer sync)
 
-Status: phases 1-5 (push included), 1-4 (identity, clock, capture, applier, signed feed, pull and peer commands, accounts, user rows, lists and goals) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
+Status: phases 1-6 (archive transfer included), 1-4 (identity, clock, capture, applier, signed feed, pull and peer commands, accounts, user rows, lists and goals) are implemented. Decisions (confirmed 2026-12-12): sync UUIDs for identity, per-field
 last-writer-wins, pull with cursors plus push on change, archive transfer both on demand and automatic.
 
 Each server keeps its **own database** and exchanges change packets with its peers. Nothing below needs a shared
@@ -129,7 +129,7 @@ rules, and records the result. Books whose metadata is synced but whose files ar
    merge (done); (c) signed auth and the `identity`/`changes` endpoints (done); (d) `cluster:pull` and `cluster:peer` (done). 
 4. **User data:** (a) accounts, including password hashes and social ids (decided 2026-12-15), plus `cluster:link-users` (done); (b) keyed rows: positions, progress, bookmarks, statuses, favorite authors, listening events (done); (c) reading lists (with items, members and invites) and listening goals (done). Lists and goals carry a `sync_uuid`; items, members and invites use keyed identities (list + book, user or code); hard deletes of lists and goals travel as `_deleted`. A goal's playlist link is not synced until playlists are.
 5. **Push:** queued push job, `cluster:push`, per-peer push cursor, backoff and error shown by `cluster:peer list` (done).
-6. **Archives:** archive endpoints, remote-only listing, on-demand fetch/upload, automatic fetch with disk guard.
+6. **Archives:** manifest and ranged file endpoints, `cluster:archive missing|fetch|send`, disk guard, optional hourly automatic fetch (done). Transfers are per file (resumable, SHA-256 verified) rather than one tar, so a multi-GB book can resume after a failure.
 7. **Hardening:** conflict log and admin view, `cluster:rescan`, replay and partition tests.
 
 ## Risks and untestable areas

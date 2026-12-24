@@ -32,6 +32,16 @@ class ClusterScheduleTest extends TestCase
         return $expressions;
     }
 
+    public function testArchiveFetchIsScheduledOnlyWhenAutomaticFetchIsEnabled(): void
+    {
+        config(['cluster.auto_fetch_archives' => true]);
+
+        $this->assertSame(
+            ['archive fetch 0 * * * *', 'pull * * * * *', 'push * * * * *', 'rescan 0 * * * *'],
+            collect($this->clusterExpressions(true))->sort()->values()->all()
+        );
+    }
+
     public function testClusterCommandsAreScheduledOnlyWhenClusteringIsEnabled(): void
     {
         $this->assertSame(
