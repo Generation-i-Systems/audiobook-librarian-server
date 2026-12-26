@@ -262,7 +262,7 @@ zero bytes (all roles). Zero-byte files are staged by the server and never uploa
 4. `POST /verify` (`If-Match`, `Idempotency-Key`, body ignored) re-hashes every staged file, checks
    the staged layout and records a `transfer_verified` event binding the files to the plan revision
    (`import_drafts.transfer_verified_plan_revision`). `transfer.state` becomes `verified`; the draft
-   stays `verifying`. Nothing is queued or imported. `422 upload_incomplete {file_ids}`,
+   stays `verifying` unless execution is enabled (see [Adding to the library](#adding-to-the-library)). `422 upload_incomplete {file_ids}`,
    `422 transfer_verification_failed {file_ids}` (those files restart at 0),
    `422 staged_layout_invalid {file_ids}`.
 
@@ -283,6 +283,34 @@ limits (30/min and 1200/min).
 
 Make sure the web server and PHP accept request bodies of at least one chunk (16 MiB by default):
 nginx `client_max_body_size`, PHP `post_max_size`.
+
+## Adding to the library
+
+With `IMPORT_DRAFTS_EXECUTION_ENABLED=true` a successful `POST /verify` moves the draft to `queued` and
+dispatches `ProcessImportDraftJob` (`IMPORT_DRAFT_EXECUTION_QUEUE` to use a dedicated queue). The worker
+needs write access to the book root and to the staging root. For a draft verified while execution was
+off, call `/verify` again.
+
+The job moves the draft to `importing`, checks the staged files against their checksums, lays them out
+under their own names and adds the book with the same persistence and file placement as `book:import`,
+using the approved metadata and folder exactly. On success the draft is `completed`, the `state_changed`
+event carries `book_id` and the staged bytes are deleted. A queued or importing draft cannot be
+cancelled or edited.
+
+Only `create_new` adds files. `skip` completes without adding anything. Anything the job cannot do
+exactly as approved leaves the draft in `needs_attention`, keeps the staged bytes and sets
+`interpretation_error`:
+
+| Code | Meaning |
+|---|---|
+| `duplicate_action_unsupported` | `replace` and `merge` are not carried out from uploads yet |
+| `target_unavailable` | The folder has files, or a book record, that it did not have at approval |
+| `target_unsupported` | The folder repeats its last name, which `book:import` would collapse |
+| `staged_files_changed` | A staged file is missing or no longer matches its checksum |
+| `library_write_failed` | Saving failed; the new book record is removed, see the server log |
+| `import_interrupted` | The worker stopped part way |
+
+There is no API to resolve `needs_attention` yet. The job is never retried automatically.
 
 ## Rules
 

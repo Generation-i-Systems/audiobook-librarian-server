@@ -119,6 +119,11 @@ These features require real directory trees and file contents on disk.
   writable by the web server user, or that uploaded files are actually served at the resulting
   `image_url` in production. A missing/broken symlink or permission mismatch on the real
   deployment silently produces badges with broken image links.
+- **Adding an uploaded import to the library** — `ImportExecutionService` / `ProcessImportDraftJob` copy a verified
+  upload into the book root through `BookImportService::moveFilesToLibrary()`. Tests use small random files on a local
+  temp directory with a faked queue, so they cannot show: a real queue worker's write access and file ownership on the
+  library mount, large copies over NFS, the disk-space check, real M4B duration/tag/cover reading, or a queue
+  `retry_after` shorter than the copy. Verify by hand with one small real upload, then one multi-gigabyte one.
 - **Cross-filesystem file copy during import (e.g. NFS mounts)** — `BookImportService::copyFile()`
   uses user-space chunked streams (`fread`/`fwrite`) rather than PHP's native `File::copy()` / `copy()`.
   On Linux NFSv4.2 mounts (such as downloads staged on `/media/lyra_data` moving to `/media/audiobooks` on

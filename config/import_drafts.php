@@ -52,6 +52,15 @@ return [
     // Queue for InterpretImportDraftJob; null uses the default queue.
     'interpretation_queue' => env('IMPORT_DRAFT_INTERPRETATION_QUEUE'),
 
+    // Adds verified uploads to the library (ProcessImportDraftJob). Off by default: a verified
+    // draft then stays in `verifying`. Needs a queue worker that can write to the book root.
+    'execution' => [
+        'enabled' => (bool) env('IMPORT_DRAFTS_EXECUTION_ENABLED', false),
+        // Null uses the default queue.
+        'queue' => env('IMPORT_DRAFT_EXECUTION_QUEUE'),
+        'timeout_seconds' => (int) env('IMPORT_DRAFT_EXECUTION_TIMEOUT', 3600),
+    ],
+
     // Uses BookImportService::processWithAI with client-observed tags and paths.
     // Explicitly enabled on installations with a configured AI provider.
     'ai_enabled' => (bool) env('IMPORT_DRAFTS_AI_ENABLED', false),

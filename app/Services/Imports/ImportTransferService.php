@@ -44,6 +44,7 @@ class ImportTransferService
         private readonly ImportDraftService $draftService,
         private readonly ImportStagingStore $staging,
         private readonly ImportRelativePathNormalizer $pathNormalizer,
+        private readonly ImportExecutionService $execution,
     ) {
     }
 
@@ -184,7 +185,7 @@ class ImportTransferService
             $draft->transfer_verified_plan_revision === $plan->revision
             && ($draft->transfer_summary['state'] ?? null) === self::SUMMARY_VERIFIED
         ) {
-            return $draft;
+            return $this->execution->queue($draft);
         }
 
         $incomplete = $draft->files
@@ -224,7 +225,7 @@ class ImportTransferService
             throw $result;
         }
 
-        return $result;
+        return $this->execution->queue($result);
     }
 
     /**
