@@ -20,6 +20,7 @@
 
 ### Security
 
+- Dependency updates for the 2026-12-15 to 2026-12-26 advisories that failed `composer audit` in CI: guzzlehttp/guzzle 7.19.1 (proxy header taken as the HTTP proxy), league/commonmark 2.11.5, phpseclib 4.0.5, Symfony 7.4.27 (error-handler, http-foundation, http-kernel, mailer, mime, routing and the rest of the 7.4 components), nesbot/carbon 3.17.0 (slow parsing) and predis 3.8.2 (cluster TLS settings). The two neuron-core/neuron-ai advisories are ignored in `composer.json` with the reason: they affect only its SQL write tools, which the app never loads, and the fix needs the 4.x rewrite.
 - Symfony 7.4.23 (console, filesystem, finder, http-foundation, http-kernel, routing, translation, yaml) and contracts 3.8 for the 2026-11-04 advisories: CVE-2026-118514 (HEAD requests bypassing method rules), CVE-2026-118516 (host placeholders bypassing path rules), trusted-proxy and forwarded-header host issues, a filesystem path escape and slow YAML parsing.
 
 ### Added
