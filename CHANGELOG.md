@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- Reopening the admin login QR dialog now mints a new code instead of showing the one from the first time, which may already be used or replaced.
 - `--prefetch-status`/`--prefetch-show` crashed with "Array to string conversion" when a cached result stored `author` as a list; authors are now flattened for display.
 - Import crashed with `UnexpectedValueException ... Permission denied` when a book folder contained an unreadable subdirectory; the scan now skips it.
 - Import prefetch stopped after ~80 books: the worker's stdout pipe (a few KB of `cached: <path>` lines) was never read by the importer, so the worker blocked in `write()` once it filled. The worker now runs with its output disabled.

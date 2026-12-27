@@ -16,13 +16,17 @@ function initLoginQrModal() {
     const codeEl = document.getElementById("login-qr-code");
     const emailEl = document.getElementById("login-qr-email");
     const expiryEl = document.getElementById("login-qr-expiry");
-    let loaded = false;
+    let pending = false;
 
     trigger.addEventListener("click", () => {
-        if (loaded) {
+        if (pending) {
             return;
         }
-        loaded = true;
+        pending = true;
+        container.textContent = "Generating QR code...";
+        if (detailsEl) {
+            detailsEl.style.display = "none";
+        }
 
         const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute("content");
 
@@ -59,11 +63,13 @@ function initLoginQrModal() {
                 }
             })
             .catch((error) => {
-                loaded = false;
                 if (errorEl) {
                     errorEl.textContent = error.message;
                     errorEl.style.display = "block";
                 }
+            })
+            .finally(() => {
+                pending = false;
             });
     });
 }
