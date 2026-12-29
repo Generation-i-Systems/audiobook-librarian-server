@@ -840,3 +840,7 @@ Update the workflow to use a develop branch and to tag releases and to deploy th
 The wrapped is showing that a user finished 53 books in October but it said they only finished 19 books of 152 books on the main stats page it shows 102 finished all were this year.
 
 Books that were listened to more than 95% or within 5 minutes of finish should count as finished for all stats and history.
+
+## 2026-12-26: importer roadmap, queue hand-off
+
+Make sure the importer work lands on main and continue the roadmap.
